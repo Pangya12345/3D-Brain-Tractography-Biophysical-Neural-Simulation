@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D brain tractography and neural simulation</title>
+<meta name="claude:search" content="An interactive 3D brain on a black background: a translucent cyan cortex with folded gyri, filled with glowing white-matter fibre tracts in the style of DTI tractography. A leaky integrate-and-fire network runs live inside it, sending action potentials along the fibres with conduction delays, cable attenuation and Hebbian plasticity. You orbit the brain, click the cortex to inject current, adjust physics sliders and brain-state presets, and watch a raster plot, LFP trace and spectrum.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000;--ink:#dff5f7;--dim:#8fb0b6;--cy:#5fe6ef;--gold:#ffc35c;--glass:rgba(3,10,13,.78);--line:rgba(110,220,232,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+#gl{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.panel{z-index:2;position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+h1{font:600 22px/1.1 'Space Grotesk',sans-serif;margin:0 0 4px;color:#effdff}
+h2{font:600 14px/1.2 'Space Grotesk',sans-serif;margin:16px 0 6px;color:var(--cy)}
+h2:first-child{margin-top:0}
+p{margin:0}
+.sub{color:var(--dim);font-size:14px}
+button{font:500 14px/1.2 Inter,sans-serif;color:var(--ink);background:rgba(95,230,239,.07);border:1px solid var(--line);border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:hover{background:rgba(95,230,239,.16)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+button.on{border-color:var(--gold);background:rgba(255,195,92,.16);color:#fff3da}
+
+/* top-left: title + three plain readouts */
+#hud{left:16px;top:16px;width:290px;padding:14px 16px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.stat b{display:block;font:600 22px/1.1 'Space Grotesk',sans-serif;color:#f2feff;white-space:nowrap}
+.stat span{font-size:13px;color:var(--dim)}
+.stat.g b{color:var(--gold)}
+
+#hint{position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;font-size:14px;pointer-events:none;text-align:center;transition:opacity .6s;white-space:nowrap}
+#hint b{color:var(--gold);font-weight:600}
+
+/* bottom dock: brain states + the two drawers */
+#dock{transition:bottom .25s;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;padding:8px;max-width:calc(100% - 32px)}
+#dock .lab{color:var(--dim);font-size:13px;padding:0 4px 0 8px}
+#stateBox{width:min(470px,100%);padding:2px 4px}
+#stateBox label{display:flex;justify-content:space-between;font-weight:600;font-size:14px;padding:0 6px}
+#stateBox output{color:var(--gold)}
+#state{display:block;width:75%}
+#presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#dock #presets button{padding:6px 4px}
+.sep{width:1px;height:28px;background:var(--line)}
+
+/* controls drawer */
+#panel{right:16px;top:16px;width:310px;max-height:calc(100% - 124px);overflow-y:auto;padding:16px;display:none}
+#panel.open{display:block}
+.row{margin:12px 0 2px}
+.row label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:600;font-size:15px}
+.row label output{white-space:nowrap}
+.row label output{color:var(--gold);font-weight:400}
+.row small{display:block;color:var(--dim);font-size:13px;line-height:1.35}
+.row .lr{display:flex;justify-content:space-between;gap:10px;font-size:12px;line-height:1.3;margin:4px 0 2px}
+.row .lr span{flex:1;color:var(--dim)}
+.row .lr span:last-child{text-align:right}
+.row .lr b{color:var(--ink);font-weight:600}
+.row label .sym{color:var(--dim);font-weight:400;font-size:13px;margin-left:4px}
+.legend{font-size:12px;color:var(--dim);margin:0 0 6px;line-height:1.45}
+.legend b{color:var(--ink);font-weight:500}
+dl.gloss{margin:0;font-size:13px}
+dl.gloss dt{color:var(--ink);font-weight:600;margin-top:8px}
+dl.gloss dt span{color:var(--gold);font-weight:400;margin-left:4px}
+dl.gloss dd{margin:2px 0 0;color:var(--dim);line-height:1.4}
+input.rev{direction:rtl}
+input[type=range]{width:100%;height:30px;accent-color:var(--cy);margin:2px 0 0;background:transparent}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;color:var(--cy);font-weight:500;min-height:32px;display:flex;align-items:center}
+.toggles{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px}
+.toggles label{display:flex;gap:6px;align-items:center;font-size:14px;min-height:36px;cursor:pointer}
+.toggles input{width:16px;height:16px;accent-color:var(--cy)}
+.wide{width:100%;margin-top:8px}
+
+/* science view: detailed readouts, probe, raster, LFP, spectrum, equations */
+.sci{display:none}
+body.science .sci{display:block}
+#sciStats{left:16px;top:200px;width:290px;padding:12px 16px;overflow-y:auto}
+.mini{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--dim);margin-top:3px}
+.mini em{font-style:normal;color:var(--ink);text-align:right}
+.fcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13px;color:var(--dim)}
+.fcard h3{font:600 14px/1.25 'Space Grotesk',sans-serif;color:var(--ink);margin:0 0 6px}
+.fcard .f{font:500 15px/1.4 'Space Grotesk',sans-serif;color:var(--gold);margin:0 0 6px}
+.fcard p{margin:0 0 6px}
+#ntab{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}
+#ntab th,#ntab td{padding:3px 4px;text-align:right;border-bottom:1px solid var(--line);font-weight:400}
+#ntab th:first-child,#ntab td:first-child{text-align:left}
+#ntab thead th{color:var(--dim)}
+#ntab tr.tot td{font-weight:600;color:var(--gold);border-bottom:0}
+.nnote{font-size:12px;color:var(--dim);margin-bottom:4px}
+#clickLabel em{display:block;font-style:normal;color:var(--gold);margin-top:2px}
+#probe{width:100%;height:70px;display:block;margin-top:6px}
+.eq{font-size:13px;color:var(--dim);line-height:1.5}
+.eq i{color:var(--ink)}
+.eq div{margin-top:6px}
+#scope{left:16px;right:16px;bottom:88px;height:170px;padding:10px 12px}
+body.science #scope{display:grid;grid-template-columns:1fr}
+.cell{display:flex;flex-direction:column;min-height:0}
+.cell .t{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--dim);margin-bottom:4px}
+.cell .t em{font-style:normal;color:var(--gold);white-space:nowrap}
+.cell canvas{flex:1;width:100%;min-height:0;display:block}
+.right{display:grid;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);padding:9px 16px;font-size:14px;opacity:0;transition:opacity .4s;pointer-events:none;color:var(--ink);max-width:calc(100% - 32px);text-align:center}
+#toast.show{opacity:1}
+body.science #dock button small{display:none}
+body.science #dock button{padding:6px 12px;min-height:40px}
+#scope{bottom:100px}
+#mood{font:600 26px/1.1 'Space Grotesk',sans-serif;color:var(--gold);margin:2px 0 8px}
+.meter{height:8px;border-radius:8px;background:rgba(95,230,239,.12);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#58dcff,#ffc35c 60%,#ff7a3d);border-radius:8px;transition:width .4s}
+.line{margin-top:8px;font-size:13px;color:var(--dim)}
+#nTotal{font-size:12px;white-space:nowrap;letter-spacing:-.1px}
+.line b{color:var(--ink);font-weight:600}
+#dock button{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;padding:7px 14px;line-height:1.15}
+#dock button small,.wide small{display:block;font-size:12px;font-weight:400;color:var(--dim);margin-top:2px}
+#dock button.on small{color:#e9d2a4}
+#dock button.act{border-color:rgba(255,195,92,.5)}
+.wide{display:block;border-radius:12px;text-align:left}
+.hintp{font-size:13px;color:var(--dim)}
+#clickLabel{position:fixed;z-index:1;pointer-events:none;opacity:0;transform:translate(-9px,-50%);display:flex;align-items:center;gap:10px}
+#clickLabel i{width:14px;height:14px;border-radius:50%;flex:none;border:2px solid #fff;box-shadow:0 0 10px #7fe9ff,0 0 2px #fff}
+#clickLabel span{padding:6px 12px;border-radius:10px;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.2);font-size:13px;color:var(--dim);max-width:220px}
+#clickLabel b{display:block;color:#fff;font-size:15px}
+#labels div{position:absolute;transform:translate(-50%,-50%);padding:4px 10px 4px 8px;border-radius:999px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.16);font-size:13px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px;transition:opacity .3s}
+#labels i{width:8px;height:8px;border-radius:50%;display:inline-block;background:#dff8ff;box-shadow:0 0 6px #7fe9ff}
+body.noparts #labels{display:none}
+@media (max-width:600px){#labels div{font-size:12px;padding:3px 8px}}
+#tip{position:fixed;z-index:6;pointer-events:none;padding:8px 12px;border-radius:10px;background:var(--glass);border:1px solid var(--line);font-size:13px;max-width:240px;opacity:0;transition:opacity .15s}
+#tip b{display:block;color:var(--gold);font-size:14px}
+#welcome{position:fixed;inset:0;z-index:8;display:none;place-items:center;background:rgba(0,0,0,.55);padding:16px}
+#welcome.open{display:grid}
+#welcome .card{background:rgba(4,12,16,.95);border:1px solid var(--line);border-radius:16px;padding:22px 24px;max-width:560px;width:100%;max-height:calc(100% - 20px);overflow-y:auto}
+#welcome h2{font-size:22px;color:#effdff;margin:0 0 8px}
+#welcome h3{font:600 14px/1.2 'Space Grotesk',sans-serif;color:var(--cy);margin:16px 0 6px}
+#welcome .lead{color:var(--dim)}
+#welcome ul{margin:0;padding-left:18px}
+#welcome li{margin:5px 0}
+#welcome .keys{list-style:none;padding:0}
+#welcome .keys b{display:inline-block;min-width:104px;color:var(--gold)}
+.keys2{margin-top:12px;font-size:13px;color:var(--dim)}
+.keys2 b{color:var(--ink)}
+#wGo{margin-top:16px;width:100%;background:rgba(255,195,92,.18);border-color:var(--gold);font-weight:600;border-radius:12px}
+
+/* ---------- game-style buttons ---------- */
+#dock button{--c:#5fe6ef;position:relative;color:#f2fbff;font-weight:600;border-radius:14px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 20%,#0c1b23),#08131a);
+  border:1.5px solid color-mix(in srgb,var(--c) 50%,transparent);border-bottom:4px solid color-mix(in srgb,var(--c) 45%,#000);
+  transition:transform .08s,box-shadow .15s,border-bottom-width .08s,background .2s}
+#dock button:hover{transform:translateY(-2px);box-shadow:0 6px 18px color-mix(in srgb,var(--c) 35%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 32%,#0c1b23),#0a1820)}
+#dock button:active{transform:translateY(2px);border-bottom-width:2px;box-shadow:none}
+#dock button.on{background:linear-gradient(180deg,color-mix(in srgb,var(--c) 60%,#0c1b23),color-mix(in srgb,var(--c) 28%,#08131a));border-color:var(--c);box-shadow:0 0 20px color-mix(in srgb,var(--c) 55%,transparent)}
+#dock button.on small{color:#fff}
+#dock .ic{width:22px;height:22px;margin-bottom:3px;fill:none;stroke:var(--c);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#dock button.on .ic{stroke:#fff}
+#dock .ic.fill{fill:var(--c);stroke:none}
+#dock #zap{min-width:132px}
+#dock #zap .ic{width:26px;height:26px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 color-mix(in srgb,var(--c) 0%,transparent)}50%{box-shadow:0 0 22px color-mix(in srgb,var(--c) 60%,transparent)}}
+#dock #zap{animation:pulse 2.4s ease-in-out infinite}
+#state{-webkit-appearance:none;appearance:none;height:12px;border-radius:8px;background:linear-gradient(90deg,#4fc3ff,#5ee08a,#b48cff,#ff5e5e);margin:10px 12.5% 8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);cursor:pointer}
+#state::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;border:4px solid #0b1a22;box-shadow:0 0 14px rgba(255,255,255,.75);cursor:grab}
+#state::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:4px solid #0b1a22;box-shadow:0 0 14px rgba(255,255,255,.75);cursor:grab}
+#oState{font-weight:700;transition:color .2s}
+/* ---------- missions ---------- */
+#quest{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.qh{display:flex;justify-content:space-between;font-size:14px}
+.qh b{font:600 14px/1.2 'Space Grotesk',sans-serif;color:var(--cy)}
+.qh span{color:var(--gold);font-weight:600}
+.qbar{height:8px;border-radius:8px;background:rgba(255,195,92,.14);margin:6px 0 8px;overflow:hidden}
+.qbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffc35c,#ff8a3d);border-radius:8px;transition:width .5s}
+#qList{list-style:none;margin:0;padding:0;font-size:13px}
+#qList li{display:flex;gap:8px;align-items:center;padding:3px 0;color:var(--ink)}
+#qList li::before{content:'';width:14px;height:14px;flex:none;border-radius:50%;border:2px solid rgba(255,195,92,.6)}
+#qList li.done{color:var(--dim);text-decoration:line-through}
+#qList li.done::before{background:#ffc35c;border-color:#ffc35c;box-shadow:0 0 8px #ffc35c}
+@keyframes win{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
+#hud.win{animation:win .5s ease}
+body.science #qList,body.science #hud .line{display:none}
+body.science #sciStats{width:340px}
+@media (max-width:900px){#qList{display:none}}
+@media (prefers-reduced-motion:reduce){#dock #zap,#hud.win{animation:none}#dock button{transition:none}}
+#loading{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);font-size:15px;background:#000;z-index:9;transition:opacity .6s}
+
+@media (max-width:900px){
+  #hint{display:none}
+  #hud{right:16px;width:auto;padding:10px 14px}
+  #hud .sub{display:none}
+  .stat b{font-size:19px}
+  #panel{left:16px;right:16px;top:auto;bottom:150px;width:auto;max-height:55%;z-index:4}
+  #sciStats{display:none!important}
+  body.science #scope{grid-template-columns:1fr;bottom:150px;height:150px}
+  body.science #scope .right{display:none}
+  .sep{display:none}
+  #dock button{padding:6px 10px}
+  #dock button small{display:none}
+  #tip{display:none}
+  #toast{bottom:150px}
+}
+@media (prefers-reduced-motion:reduce){#toast,#hint,#loading{transition:none}}
+</style>
+</head>
+<body>
+<div id="loading">Building the brain…</div>
+<canvas id="gl" aria-label="3D brain: drag to turn, scroll to zoom, click to send a signal"></canvas>
+<p id="hint" class="panel"><b>Move the mouse over the brain</b> to see each part · click to send a signal · drag to turn</p>
+
+<section id="hud" class="panel">
+  <h1>Living brain</h1>
+  <p class="sub">Brain state</p>
+  <p id="mood">…</p>
+  <div class="meter" title="How much the neurons are firing"><i id="meter"></i></div>
+  <p class="line" id="nTotal" title="Excitatory neurons push others to fire (the accelerator). Inhibitory neurons stop others firing (the brakes)."></p>
+</section>
+
+<nav id="dock" class="panel" aria-label="Main buttons">
+  <div id="stateBox">
+    <label for="state">Brain state <output id="oState">Calm</output></label>
+    <input type="range" id="state" min="0" max="3" step="0.01" value="0" aria-describedby="presets">
+    <div id="presets"></div>
+  </div>
+  <span class="sep"></span>
+  <button id="zap" class="act" style="--c:#ffc35c"></button>
+  <button id="ctlBtn" style="--c:#5fe6ef" aria-expanded="false" aria-controls="panel"></button>
+  <button id="sciBtn" style="--c:#8fb8ff" aria-pressed="false"></button>
+  <button id="pause" style="--c:#a9c4cc"></button>
+  <button id="helpBtn" style="--c:#a9c4cc" aria-label="Help: what every button does"></button>
+</nav>
+
+<div id="tip" aria-hidden="true"></div>
+<div id="clickLabel" aria-live="polite"></div>
+
+<div id="welcome" role="dialog" aria-modal="true" aria-labelledby="wT">
+  <div class="card">
+    <h2 id="wT">How to use the living brain</h2>
+    <p class="lead">This is a working model of a brain. Tiny electrical signals jump between neurons and travel along nerve fibres, glowing gold as they go.</p>
+    <h3>Things you can do</h3>
+    <ul>
+      <li><b>Move the mouse over the brain</b> and each part lights up with its name and what it does. On a phone, tap a part.</li>
+      <li><b>Click the brain</b> anywhere to send a signal there.</li>
+      <li><b>Drag</b> to turn the brain. <b>Scroll</b> or pinch to zoom in and out.</li>
+    </ul>
+    <h3>The buttons at the bottom</h3>
+    <ul class="keys">
+      <li><b>Brain state</b> Slide it to move smoothly between the four states below, or tap a name to jump there.</li>
+      <li><b>Calm (alpha, 10 Hz)</b> Relaxed rest. Hz means times per second, so neurons fire together in slow waves 10 times a second.</li>
+      <li><b>Normal (beta, 20 Hz)</b> Awake and alert, like everyday life.</li>
+      <li><b>Focus (gamma, 40 Hz)</b> Hard thinking, with fast waves.</li>
+      <li><b>Overload (runaway excitation)</b> The inhibitory brakes are off, so activity spreads out of control, like a seizure.</li>
+      <li><b>Send a signal</b> Zaps a random spot, the same as clicking the brain.</li>
+      <li><b>Settings</b> Sliders for the numbers in the formulas, such as external current and conduction velocity. Each one has a plain explanation.</li>
+      <li><b>How it works</b> The three formulas behind the brain with live numbers, a list of scientific words explained simply, and a plot of every neuron firing.</li>
+      <li><b>Pause</b> Freezes time so you can look closely. The space bar does this too.</li>
+      <li><b>?</b> Opens this guide again.</li>
+    </ul>
+    <p class="keys2">Keys: <b>1</b> Calm · <b>2</b> Normal · <b>3</b> Focus · <b>4</b> Overload · <b>S</b> send a signal · <b>Space</b> pause</p>
+    <button id="wGo">Start exploring</button>
+  </div>
+</div>
+
+<aside id="panel" class="panel">
+  <h2>Settings</h2><p class="hintp">Each slider changes one number in the brain's formulas. To start again, tap a brain state at the bottom.</p>
+  <div class="row"><label for="Iext"><span>External current<span class="sym">I<sub>ext</sub></span></span> <output id="oIext"></output></label><small>Power given to every neuron all the time.</small><div class="lr"><span><b>◀ Left:</b> less power, quiet brain</span><span><b>Right ▶</b> more power, busy brain</span></div><input type="range" id="Iext" min="0" max="3" step="0.01"></div>
+  <div class="row"><label for="tau"><span>Membrane time constant<span class="sym">τ<sub>m</sub></span></span> <output id="otau"></output></label><small>How long a neuron remembers the signals it gets.</small><div class="lr"><span><b>◀ Left:</b> forgets fast, reacts fast</span><span><b>Right ▶</b> remembers long, reacts slow</span></div><input type="range" id="tau" min="4" max="50" step="0.5"></div>
+  <div class="row"><label for="vel"><span>Conduction velocity<span class="sym">v</span></span> <output id="ovel"></output></label><small>How fast signals move along the nerve wires.</small><div class="lr"><span><b>◀ Left:</b> slow and weak signals</span><span><b>Right ▶</b> fast and strong signals</span></div><input type="range" id="vel" min="0.5" max="100" step="0.5"></div>
+  <details>
+    <summary>More settings</summary>
+    <div class="row"><label for="ei"><span>Inhibition strength<span class="sym">g</span></span> <output id="oei"></output></label><small>How strong the brain's brakes are.</small><div class="lr"><span><b>◀ Left:</b> weak brakes, out of control</span><span><b>Right ▶</b> strong brakes, calm brain</span></div><input type="range" id="ei" class="rev" min="1" max="20" step="0.1"></div>
+    <div class="row"><label for="Istim"><span>Stimulus current<span class="sym">I<sub>stim</sub></span></span> <output id="oIstim"></output></label><small>How strong your click is.</small><div class="lr"><span><b>◀ Left:</b> small signal</span><span><b>Right ▶</b> big signal</span></div><input type="range" id="Istim" min="0.5" max="8" step="0.1"></div>
+    <div class="row"><label for="speed"><span>Time scale<span class="sym"></span></span> <output id="ospeed"></output></label><small>The real brain is too fast to see, so we slow it down.</small><div class="lr"><span><b>◀ Left:</b> slow motion</span><span><b>Right ▶</b> faster</span></div><input type="range" id="speed" min="5" max="400" step="1"></div>
+  </details>
+</aside>
+
+<section id="sciStats" class="panel sci">
+  <h2>How it works</h2>
+  <p class="nnote">Three pieces of physics run the whole brain. The numbers update live.</p>
+
+  <div class="fcard">
+    <h3>1. Leaky integrate-and-fire (LIF) neuron</h3>
+    <p class="f">τ<sub>m</sub> · dV/dt = −(V − V<sub>rest</sub>) + R · I</p>
+    <p class="legend"><b>V</b> = charge inside the neuron · <b>V<sub>rest</sub></b> = charge at rest (−70 mV) · <b>τ<sub>m</sub></b> = how slowly charge leaks out · <b>I</b> = signals coming in</p>
+    <p>A neuron is like a bucket with a hole. Signals fill it up. The hole lets charge leak out. When it is full (−55 mV, the <b>threshold</b>), the neuron fires a <b>spike</b>. Then it empties (−75 mV) and rests for 2 ms.</p>
+    <div class="mini"><span>Recording from: <em id="pName"></em></span><em id="pV"></em></div>
+    <canvas id="probe" aria-label="Voltage of one neuron group over time"></canvas>
+    <div class="mini"><span>Membrane time constant τ<sub>m</sub></span><em id="fTau"></em></div>
+  </div>
+
+  <div class="fcard">
+    <h3>2. Cable theory and conduction</h3>
+    <p class="f">delay = L ÷ v · strength = e<sup>−L/λ</sup></p>
+    <p class="legend"><b>L</b> = length of the wire · <b>v</b> = signal speed · <b>λ</b> = how far a signal goes before it fades</p>
+    <p>A nerve wire (<b>axon</b>) is like an electric cable. Long wires take more time. Wires covered in <b>myelin</b> (a fatty coat) are faster, and the signal stays strong.</p>
+    <div class="mini"><span>Mean conduction delay</span><em id="sD"></em></div>
+    <div class="mini"><span>Signal strength that arrives e<sup>−L/λ</sup></span><em id="sFid"></em></div>
+  </div>
+
+  <div class="fcard">
+    <h3>3. Hebbian plasticity (learning)</h3>
+    <p class="f">dw/dt = η · x<sub>pre</sub> · x<sub>post</sub> − (w − w<sub>0</sub>) ÷ τ<sub>w</sub></p>
+    <p class="legend"><b>w</b> = how strong a link is · <b>η</b> = how fast it learns · <b>x<sub>pre</sub>, x<sub>post</sub></b> = did the two neurons just fire? · <b>w<sub>0</sub></b> = starting strength · <b>τ<sub>w</sub></b> = how slowly unused links go back</p>
+    <p>"Neurons that fire together wire together." A <b>synapse</b> is a link between two neurons. If two neurons fire together, their link gets stronger. Links you don't use slowly go back to normal.</p>
+    <div class="mini"><span>Mean synaptic weight vs start</span><em id="sW"></em></div>
+  </div>
+
+  <h2>Words to know</h2>
+  <dl class="gloss"><dt>Neuron</dt><dd>A nerve cell. It collects electric charge and sends a signal when it has enough. Here each dot is one digital neuron standing for a group of real ones.</dd><dt>Membrane potential<span>V, mV</span></dt><dd>The voltage inside a neuron compared with outside, in millivolts. It rises when the neuron receives input.</dd><dt>Resting potential<span>V<sub>rest</sub> = −70 mV</span></dt><dd>The voltage a neuron settles back to when nothing is happening.</dd><dt>Threshold<span>V<sub>th</sub> = −55 mV</span></dt><dd>The voltage at which a neuron fires.</dd><dt>Spike (action potential)</dt><dd>The short electric pulse a neuron sends when it fires. Shown as gold or blue dots travelling along the fibres.</dd><dt>Refractory period<span>2 ms</span></dt><dd>A short rest right after a spike when the neuron cannot fire again.</dd><dt>Excitatory neuron<span>E, gold</span></dt><dd>A “go” neuron: its spikes push the next neuron towards firing. About 80% of neurons in the cortex.</dd><dt>Inhibitory neuron<span>I, blue</span></dt><dd>A “brake” neuron: its spikes stop the next neuron from firing. About 20%, but each one is strong.</dd><dt>Synapse</dt><dd>The connection where one neuron passes its signal to the next.</dd><dt>Synaptic weight<span>w</span></dt><dd>How strong a synapse is. Bigger w means a bigger push on the next neuron.</dd><dt>Axon / fibre</dt><dd>The long wire that carries a neuron's spike to other neurons. The glowing lines are bundles of them.</dd><dt>Myelin</dt><dd>Fatty insulation wrapped around axons. It makes signals faster and stops them fading.</dd><dt>Conduction velocity<span>v, m/s</span></dt><dd>How fast a spike travels along an axon, in metres per second.</dd><dt>Firing rate<span>Hz</span></dt><dd>How many spikes a neuron sends per second. Hz means “times per second”.</dd><dt>Brain rhythm<span>alpha, beta, gamma</span></dt><dd>Many neurons firing together in waves. Alpha is about 10 Hz (rest), beta about 20 Hz (alert), gamma about 40 Hz (focus).</dd><dt>Thalamus</dt><dd>A relay station deep in the middle of the brain. Here it acts as the pacemaker that sets the rhythm.</dd><dt>Cortex</dt><dd>The folded outer layer of the brain, divided into lobes: frontal, parietal, temporal and occipital.</dd></dl>
+
+  <h2>Neurons in each part</h2>
+  <table id="ntab"></table>
+  <p class="nnote">Each group stands for many real neurons. A real human brain has about 86 billion: roughly 16 billion in the cortex and 69 billion in the cerebellum.</p>
+</section>
+
+<footer id="scope" class="panel sci">
+  <div class="cell">
+    <div class="t"><span>Spike raster: each dot is one neuron group firing</span><em id="rWin"></em></div>
+    <canvas id="raster" aria-label="Spike raster plot"></canvas>
+  </div>
+</footer>
+<div id="toast" class="panel"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+/* ===== Biophysical core: anatomy, connectome, LIF + cable + Hebbian ===== */
+const Core = (() => {
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const ss = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+
+  /* Base (unfolded) hemisphere surface for unit direction d. +x = left/right, +y = superior, +z = anterior. */
+  function hemiSurface(dx, dy, dz, side) {
+    const lat = dx * side > 0, pw = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    // superellipse: flat medial wall against the other hemisphere, boxier lateral convexity
+    let x = lat ? pw(dx, 0.8) * 0.46 : pw(dx, 0.25) * 0.345;
+    let y;
+    if (dy > 0) y = pw(dy, 0.8) * 0.62 * (1 - 0.12 * dz * dz - (dz < 0 ? 0.1 * dz * dz : 0));
+    else {
+      // underside: orbital frontal lobe high, temporal lobe hanging low, occipital lobe resting on the cerebellum
+      const temporal = Math.exp(-(((dz - 0.06) / 0.36) ** 2)) * (lat ? 1 : 0.55);
+      y = dy * (0.22 + 0.27 * temporal + 0.04 * ss(-0.4, -0.8, dz));
+    }
+    if (lat) {   // poles and vertex narrow on the lateral side only; the medial wall stays flat against the falx
+      x *= (1 - (dz > 0 ? 0.24 : 0.14) * dz * dz) * (1 - 0.14 * Math.max(0, dy));
+      if (dz < -0.55) x *= 1 - 0.2 * ss(-0.55, -1, dz);
+    } else x *= 1 - 0.25 * ss(0.8, 1, Math.abs(dz));
+    const z = pw(dz, 0.9) * 0.98;
+    return [side * 0.36 + x, y + 0.1, z];
+  }
+  const HEMI_C = s => [s * 0.36, 0.06, 0];
+  const THAL = s => [s * 0.12, -0.02, -0.1];
+  const CEREB = [0, -0.30, -0.56], CEREB_R = [0.46, 0.2, 0.27];
+  const STEM = [0, -0.46, -0.28], STEM_R = [0.11, 0.3, 0.12];
+
+  /* Cortical lobe of a point, using the same landmark lines that carve the fissures into the surface:
+     0 frontal (in front of the central sulcus), 1 parietal, 2 temporal (below the Sylvian fissure), 3 occipital (behind the parieto-occipital line) */
+  const centralZ = y => -0.08 + 0.34 * (0.74 - y);
+  const sylvianY = z => -0.06 + 0.26 * clamp((0.42 - z) / 0.75, 0, 1);
+  const occZ = y => -0.62 + 0.15 * (0.5 - y);
+  function cortexLobe(p) {
+    const y = p[1], z = p[2];
+    if (z < occZ(y)) return 3;
+    if (y < sylvianY(z) && z < 0.5) return 2;
+    if (z > centralZ(y) || z > 0.45) return 0;
+    return 1;
+  }
+  const LOBES = ['frontal cortex', 'parietal cortex', 'temporal cortex', 'occipital cortex'];
+  function lobeOf(p) {
+    if (p[1] < -0.28 && p[2] < -0.35) return 'cerebellum';
+    if (Math.abs(p[0]) < 0.2 && p[1] < -0.3) return 'brainstem';
+    if (Math.abs(p[0]) < 0.22 && Math.abs(p[1] + 0.02) < 0.12 && Math.abs(p[2] + 0.1) < 0.18) return 'thalamus';
+    return LOBES[cortexLobe(p)];
+  }
+
+  /* Uniform Catmull-Rom through control points, resampled to S points */
+  function catmull(pts, S) {
+    const P = [pts[0], ...pts, pts[pts.length - 1]], segs = pts.length - 1, out = [];
+    for (let k = 0; k < S; k++) {
+      const u = k / (S - 1) * segs, i = Math.min(Math.floor(u), segs - 1), t = u - i;
+      const p0 = P[i], p1 = P[i + 1], p2 = P[i + 2], p3 = P[i + 3], t2 = t * t, t3 = t2 * t;
+      out.push([0, 1, 2].map(c => 0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3)));
+    }
+    return out;
+  }
+
+  const S = 26;               // samples per fiber
+  const UNIT_M = 0.09;        // 1 scene unit = 9 cm (brain length ~ 17 cm)
+
+  function buildModel(seed = 7) {
+    const R = rng(seed), J = a => (R() - 0.5) * 2 * a, gauss = () => Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(6.2832 * R());
+    const nodes = [];
+    const randDir = () => { let x, y, z, l; do { x = R() * 2 - 1; y = R() * 2 - 1; z = R() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 0.05); l = Math.sqrt(l); return [x / l, y / l, z / l]; };
+    // cortical populations (grey matter, 82-92% of radius from hemisphere core)
+    for (const side of [-1, 1]) {
+      const arr = [];
+      while (arr.length < 260) {
+        const d = randDir(); if (d[0] * side < -0.55) continue;      // keep few deep on medial wall
+        const s = hemiSurface(d[0], d[1], d[2], side), c = HEMI_C(side);
+        if (s[1] < -0.3 && s[2] < -0.3) continue;                    // leave room for cerebellum
+        const f = 0.84 + R() * 0.09;
+        arr.push({ p: lerp3(c, s, f), side, reg: 0, inh: R() < 0.2 });
+      }
+      arr.sort((a, b) => b.p[2] - a.p[2]); nodes.push(...arr);
+    }
+    for (const side of [-1, 1]) for (let k = 0; k < 22; k++) { const c = THAL(side); nodes.push({ p: [c[0] + gauss() * 0.035, c[1] + gauss() * 0.035, c[2] + gauss() * 0.06], side, reg: 1, inh: k % 5 === 4 }); }
+    for (let k = 0; k < 36; k++) { const d = randDir(); const f = 0.55 + R() * 0.3; const side = d[0] < 0 ? -1 : 1; nodes.push({ p: [CEREB[0] + d[0] * CEREB_R[0] * f, CEREB[1] + d[1] * CEREB_R[1] * f, CEREB[2] + d[2] * CEREB_R[2] * f], side, reg: 2, inh: k % 3 === 0 }); }
+    for (let k = 0; k < 10; k++) { const side = k % 2 ? 1 : -1; nodes.push({ p: [side * 0.045, STEM[1] + 0.25 - k * 0.05, STEM[2] + 0.02 * k], side, reg: 3, inh: false }); }
+    const N = nodes.length;
+
+    const near = (i, filt, k) => { const out = []; for (let j = 0; j < N; j++) if (j !== i && filt(j)) out.push([dist(nodes[i].p, nodes[j].p), j]); out.sort((a, b) => a[0] - b[0]); return out.slice(0, k).map(o => o[1]); };
+    const fibers = [];
+    const inward = (p, side, amt) => { const c = [side * 0.3, 0.04, p[2] * 0.8]; return lerp3(p, c, amt); };
+    const add = (a, b, cls, pts, diam) => fibers.push({ a, b, cls, pts, diam });
+    const jit = (p, a) => [p[0] + J(a), p[1] + J(a), p[2] + J(a)];
+
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i]; if (n.reg !== 0) continue;
+      const A = n.p, s = n.side;
+      if (n.inh) {
+        // interneuron populations: purely local projections (basket/chandelier-like)
+        for (const j of near(i, j => nodes[j].reg === 0 && !nodes[j].inh && nodes[j].side === s, 3)) {
+          const B = nodes[j].p, M = inward(lerp3(A, B, 0.5), s, 0.12);
+          add(i, j, 0, [A, jit(M, 0.01), B], 0.4 + R() * 0.3);
+        }
+        for (const j of near(i, j => nodes[j].reg === 0 && !nodes[j].inh && nodes[j].side === s, 4)) {
+          const B = nodes[j].p, M = inward(lerp3(A, B, 0.5), s, 0.12);
+          add(j, i, 0, [B, jit(M, 0.01), A], 0.5 + R() * 0.3);
+        }
+        continue;
+      }
+      // U-fiber to a neighbour
+      { const c = near(i, j => nodes[j].reg === 0 && !nodes[j].inh && nodes[j].side === s, 6); const j = c[Math.floor(R() * c.length)];
+        const B = nodes[j].p, d = dist(A, B), M = inward(lerp3(A, B, 0.5), s, 0.18 + d * 0.5);
+        add(i, j, 0, [A, jit(M, 0.015), B], 0.6 + R() * 0.6); }
+      // long association fibre (SLF / arcuate / IFOF / uncinate-like): arches through deep white matter
+      for (let tries = 0; tries < 30; tries++) {
+        const j = Math.floor(R() * N), m = nodes[j];
+        if (m.reg !== 0 || m.inh || m.side !== s) continue;
+        const d = dist(A, m.p); if (d < 0.55) continue;
+        const B = m.p, Mid = lerp3(A, B, 0.5), core = [s * 0.30, 0.05 + 0.08 * Math.sign(Mid[1]), Mid[2] * 0.7];
+        const M = jit(lerp3(Mid, core, clamp(d / 1.1, 0.25, 0.8)), 0.025);
+        add(i, j, 1, [A, inward(A, s, 0.3), M, inward(B, s, 0.3), B], 1.2 + R() * 1.6);
+        break;
+      }
+      // corpus callosum: homotopic projection
+      if (R() < 0.42) {
+        const mir = [-A[0], A[1], A[2]];
+        let best = -1, bd = 1e9; for (let j = 0; j < N; j++) { const m = nodes[j]; if (m.reg || m.inh || m.side === s) continue; const dd = dist(mir, m.p); if (dd < bd) { bd = dd; best = j; } }
+        const B = nodes[best].p, zc = clamp((A[2] + B[2]) * 0.5 * 0.6, -0.46, 0.4);
+        const yc = 0.13 + 0.07 * Math.cos(zc / 0.46 * 1.4);
+        add(i, best, 2, [A, lerp3(A, [s * 0.24, yc, zc], 0.45), [s * 0.13, yc + 0.01, zc], jit([0, yc + 0.02, zc], 0.012), [-s * 0.13, yc + 0.01, zc], lerp3(B, [-s * 0.24, yc, zc], 0.45), B], 1.0 + R() * 1.8);
+      }
+      // corticothalamic (corona radiata -> internal capsule)
+      if (R() < 0.38) {
+        const c = near(i, j => nodes[j].reg === 1 && nodes[j].side === s && !nodes[j].inh, 12); const j = c[Math.floor(R() * c.length)];
+        const T = nodes[j].p, cap = [s * 0.2, 0.02, T[2] + (A[2] - T[2]) * 0.25];
+        add(i, j, 3, [A, lerp3(A, cap, 0.5), jit(cap, 0.02), T], 1.0 + R() * 1.4);
+      }
+    }
+    // thalamocortical radiations (fan out through internal capsule)
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i]; if (n.reg !== 1) continue;
+      const k = n.inh ? 0 : 9;
+      for (let q = 0; q < k; q++) {
+        let j; do { j = Math.floor(R() * N); } while (nodes[j].reg !== 0 || nodes[j].side !== n.side);
+        const A = n.p, B = nodes[j].p, cap = [n.side * 0.2, 0.02, A[2] + (B[2] - A[2]) * 0.25];
+        add(i, j, 3, [A, jit(cap, 0.02), lerp3(B, cap, 0.5), B], 1.5 + R() * 1.5);
+      }
+      if (n.inh) { // reticular-like inhibition of relay neighbours
+        for (const j of near(i, j => nodes[j].reg === 1 && nodes[j].side === n.side && !nodes[j].inh, 4)) add(i, j, 0, [n.p, jit(lerp3(n.p, nodes[j].p, 0.5), 0.01), nodes[j].p], 0.6);
+      }
+    }
+    // cerebellar loops: cerebellum <-> contralateral thalamus via peduncles / pons
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i]; if (n.reg !== 2) continue;
+      if (n.inh) { const c = near(i, j => nodes[j].reg === 2 && !nodes[j].inh, 2); for (const j of c) add(i, j, 0, [n.p, jit(lerp3(n.p, nodes[j].p, 0.5), 0.02), nodes[j].p], 0.5); continue; }
+      const tc = near(i, j => nodes[j].reg === 1 && nodes[j].side === -n.side && !nodes[j].inh, 8); const j = tc[Math.floor(R() * tc.length)];
+      add(i, j, 4, [n.p, [n.side * 0.12, -0.36, -0.46], [0, -0.22, -0.30], nodes[j].p], 2 + R());
+      const sc = near(i, j => nodes[j].reg === 3, 3); const k2 = sc[Math.floor(R() * sc.length)];
+      add(k2, i, 4, [nodes[k2].p, [n.side * 0.14, -0.48, -0.42], n.p], 2 + R());
+    }
+    // corticospinal / corticopontine: motor-strip cortex -> brainstem
+    for (let i = 0; i < N; i++) {
+      const n = nodes[i]; if (n.reg !== 0 || n.inh || n.p[1] < 0.3 || Math.abs(n.p[2] - 0.05) > 0.3 || R() > 0.5) continue;
+      const c = near(i, j => nodes[j].reg === 3, 4); const j = c[Math.floor(R() * c.length)];
+      add(i, j, 5, [n.p, lerp3(n.p, [n.side * 0.22, 0.05, 0], 0.55), [n.side * 0.17, -0.12, -0.12], [n.side * 0.07, -0.3, -0.25], nodes[j].p], 2.5 + R() * 1.5);
+    }
+    // brainstem ascending (reticular activating) to thalamus
+    for (let i = 0; i < N; i++) { const n = nodes[i]; if (n.reg !== 3) continue; for (let q = 0; q < 3; q++) { const c = near(i, j => nodes[j].reg === 1 && !nodes[j].inh, 20); const j = c[Math.floor(R() * c.length)]; add(i, j, 5, [n.p, [n.side * 0.06, -0.2, -0.18], nodes[j].p], 1.5); } }
+
+    const F = fibers.length;
+    const pos = new Float32Array(N * 3), inh = new Uint8Array(N), reg = new Uint8Array(N), side = new Int8Array(N);
+    nodes.forEach((n, i) => { pos.set(n.p, i * 3); inh[i] = n.inh ? 1 : 0; reg[i] = n.reg; side[i] = n.side; });
+    const pre = new Int32Array(F), post = new Int32Array(F), len = new Float32Array(F), diam = new Float32Array(F), cls = new Uint8Array(F), samp = new Float32Array(F * S * 3);
+    fibers.forEach((f, k) => {
+      pre[k] = f.a; post[k] = f.b; cls[k] = f.cls; diam[k] = f.diam;
+      const pts = catmull(f.pts, S); let L = 0;
+      for (let q = 0; q < S; q++) { samp.set(pts[q], (k * S + q) * 3); if (q) L += dist(pts[q], pts[q - 1]); }
+      len[k] = L * UNIT_M * 1.08; // tortuosity correction
+    });
+    return { N, F, S, pos, inh, reg, side, pre, post, len, diam, cls, samp };
+  }
+
+  /* ---- Simulation ---- */
+  const V_REST = -70, V_TH = -55, V_RESET = -75, T_REF = 2.0, R_M = 10; // mV, mV, mV, ms, MΩ  (R·I: nA·MΩ = mV)
+  const DT = 0.1, RB = 1 << 15, RBM = RB - 1;                             // 0.1 ms Euler step, 3.27 s delay ring
+
+  function createSim(m, seed = 11) {
+    const { N, F } = m, R = rng(seed);
+    const GT = new Float32Array(1 << 16); for (let i = 0; i < GT.length; i++) GT[i] = Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(6.2832 * R());
+    let gi = 0;
+    const V = new Float32Array(N), Ie = new Float32Array(N), Ii = new Float32Array(N), bias = new Float32Array(N), stimA = new Float32Array(N), stimEnd = new Float64Array(N);
+    const refUntil = new Float64Array(N), lastSpike = new Float64Array(N).fill(-1e9), spikeCount = new Uint32Array(N);
+    for (let i = 0; i < N; i++) { V[i] = V_REST + R() * 12 - 6; bias[i] = (R() - 0.5) * 0.16; }
+    const w = new Float32Array(F), w0 = new Float32Array(F), lastArr = new Float64Array(F).fill(-1e9), delayMs = new Float32Array(F), delaySt = new Int32Array(F), fid = new Float32Array(F), vel = new Float32Array(F);
+    const fInh = new Uint8Array(F); for (let f = 0; f < F; f++) { fInh[f] = m.inh[m.pre[f]]; w0[f] = 0.8 + R() * 0.4; w[f] = w0[f]; }
+    // CSR adjacency
+    const csr = (key) => { const cnt = new Int32Array(N + 1); for (let f = 0; f < F; f++) cnt[key[f] + 1]++; for (let i = 0; i < N; i++) cnt[i + 1] += cnt[i]; const fill = cnt.slice(), list = new Int32Array(F); for (let f = 0; f < F; f++) list[fill[key[f]]++] = f; return [cnt, list]; };
+    const [outS, outL] = csr(m.pre), [inS, inL] = csr(m.post);
+    const ring = Array.from({ length: RB }, () => []);
+    const P = { Iext: 1.3, tau: 20, vel: 8, ei: 4, plast: true, paceF: 10, paceA: 0.9, sigma: 2.2, tauE: 5, tauI: 10, JE: 1.0, eta: 0.005, tauH: 20, tauW: 1500 };
+    let t = 0, step = 0, decE = 0, decI = 0, g = 4, noiseK = 0, dtTau = 0;
+    const frameSpikes = [];         // [neuron, time] pairs since last drain
+    const LFP_N = 4096, lfp = new Float32Array(LFP_N), mv = new Float32Array(LFP_N); let lfpIdx = 0;
+    const rateBins = new Uint16Array(200); let lfpAcc = 0, vAcc = 0, accN = 0;
+    let fidMean = 0, delayMean = 0, probe = 0; const PB = 8192, probeV = new Float32Array(PB).fill(-70); let pIdx = 0;
+
+    function recompute() {
+      decE = Math.exp(-DT / P.tauE); decI = Math.exp(-DT / P.tauI);
+      g = 16 / P.ei; dtTau = DT / P.tau; noiseK = P.sigma * Math.sqrt(2 * DT / P.tau);
+      const myel = clamp((P.vel - 0.5) / 60, 0, 1);
+      let fs = 0, ds = 0;
+      for (let f = 0; f < F; f++) {
+        // Hursh: myelinated CV ∝ outer diameter; slider sets CV of a 2 µm reference axon
+        const v = Math.max(0.1, P.vel * m.diam[f] / 2);
+        vel[f] = v;
+        const d = m.len[f] / v * 1000 + 0.5;                // conduction + 0.5 ms synaptic delay
+        delayMs[f] = Math.min(d, (RB - 2) * DT); delaySt[f] = Math.max(1, Math.round(delayMs[f] / DT));
+        // cable length constant λ ∝ √d, extended by myelin (r_m ↑): fidelity = e^(−L/λ)
+        const lam = 40 * Math.sqrt(m.diam[f]) * (1 + 60 * myel * myel + 4 * myel);   // mm
+        fid[f] = Math.exp(-(m.len[f] * 1000) / lam);
+        fs += fid[f]; ds += delayMs[f];
+      }
+      fidMean = fs / F; delayMean = ds / F;
+    }
+    recompute();
+
+    function advance(nSteps) {
+      const twoPiF = 2 * Math.PI * P.paceF / 1000, inhR = m.inh, regA = m.reg, plast = P.plast, eta = P.eta, tH = P.tauH;
+      for (let s = 0; s < nSteps; s++) {
+        // 1) deliver spikes arriving this step (after conduction delay)
+        const arr = ring[step & RBM];
+        for (let k = 0; k < arr.length; k++) {
+          const f = arr[k], j = m.post[f], amp = w[f] * fid[f];
+          if (fInh[f]) Ii[j] += amp * P.JE * g * 0.5; else {
+            Ie[j] += amp * P.JE;
+            if (plast) { const x = Math.exp(-(t - lastSpike[j]) / tH); w[f] = Math.min(3, w[f] + eta * x); lastArr[f] = t; }   // post-before-pre trace
+          }
+        }
+        arr.length = 0;
+        // 2) LIF integration:  τm dV/dt = −(V − Vrest) + R·I_syn + R·I_ext + noise
+        const pace = P.paceA > 0 ? P.paceA * Math.max(0, Math.sin(twoPiF * t)) : 0;
+        let lsum = 0, vsum = 0;
+        for (let i = 0; i < N; i++) {
+          Ie[i] *= decE; Ii[i] *= decI;
+          lsum += Ie[i] + Ii[i];
+          if (t < refUntil[i]) { V[i] = V_RESET; vsum += V[i]; continue; }
+          let I = P.Iext + bias[i] + Ie[i] - Ii[i];
+          if (regA[i] === 1 && !inhR[i]) I += pace; else if (regA[i] === 0) I += pace * 0.25;
+          if (t < stimEnd[i]) I += stimA[i];
+          V[i] += dtTau * (-(V[i] - V_REST) + R_M * I) + noiseK * GT[gi = (gi + 1) & 65535];
+          vsum += V[i];
+          if (V[i] >= V_TH) {
+            V[i] = V_RESET; refUntil[i] = t + T_REF; lastSpike[i] = t; spikeCount[i]++;
+            frameSpikes.push(i, t); rateBins[Math.floor(t) % 200]++;
+            for (let q = outS[i]; q < outS[i + 1]; q++) { const f = outL[q]; ring[(step + delaySt[f]) & RBM].push(f); }
+            if (plast && !inhR[i]) for (let q = inS[i]; q < inS[i + 1]; q++) { const f = inL[q]; if (!fInh[f]) w[f] = Math.min(3, w[f] + eta * Math.exp(-(t - lastArr[f]) / tH)); }  // pre-before-post: Hebbian LTP
+          }
+        }
+        probeV[pIdx++ & (PB - 1)] = lastSpike[probe] === t ? 20 : V[probe];
+        lfpAcc += lsum / N; vAcc += vsum / N; accN++;
+        step++; const tPrev = t; t = step * DT;
+        if (Math.floor(t) !== Math.floor(tPrev)) {   // every 1 ms of model time
+          lfp[lfpIdx & (LFP_N - 1)] = lfpAcc / accN; mv[lfpIdx & (LFP_N - 1)] = vAcc / accN; lfpIdx++; lfpAcc = vAcc = accN = 0;
+          rateBins[Math.floor(t) % 200] = 0;
+          if (plast && (Math.floor(t) % 10 === 0)) { const k = 10 / P.tauW; for (let f = 0; f < F; f++) w[f] += (w0[f] - w[f]) * k; }  // synaptic scaling toward baseline
+        }
+      }
+    }
+    function stimulate(center, radius, amp, durMs) {
+      let n = 0;
+      for (let i = 0; i < N; i++) { const d = Math.hypot(m.pos[i * 3] - center[0], m.pos[i * 3 + 1] - center[1], m.pos[i * 3 + 2] - center[2]); if (d < radius * 2) { const a = amp * Math.exp(-((d / radius) ** 2)); if (a > 0.05 * amp) { stimA[i] = a; stimEnd[i] = t + durMs; n++; } } }
+      return n;
+    }
+    function rate() { let s = 0; const now = Math.floor(t); for (let k = 1; k <= 100; k++) s += rateBins[(now - k + 2000) % 200]; return s / N / 0.1; }  // Hz over last 100 ms
+    function meanW() { let s = 0, n = 0; for (let f = 0; f < F; f++) if (!fInh[f]) { s += w[f]; n++; } return s / n; }
+    return { P, V, Ie, Ii, w, fid, vel, delayMs, lastSpike, refUntil, outS, outL, fInh, frameSpikes, lfp, mv, get lfpIdx() { return lfpIdx; }, probeV, get pIdx() { return pIdx; }, get probe() { return probe; }, set probe(v) { probe = v; }, get t() { return t; }, get fidMean() { return fidMean; }, get delayMean() { return delayMean; }, recompute, advance, stimulate, rate, meanW, spikeCount, DT };
+  }
+  return { rng, buildModel, createSim, hemiSurface, lobeOf, cortexLobe, LOBES, HEMI_C, CEREB, CEREB_R, STEM, STEM_R, S, UNIT_M, V_REST, V_TH, V_RESET, T_REF };
+})();
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const model = Core.buildModel(7);
+const sim = Core.createSim(model, 11);
+const { N, F, S } = model, P = sim.P;
+
+/* ---------- presets ---------- */
+const PRESETS = [
+  { id: 'alpha', name: 'Calm', short: 'alpha · 10 Hz', note: 'Alpha rhythm: relaxed, eyes-closed rest. Neurons fire together 10 times a second (10 Hz)', p: { Iext: 1.30, tau: 20, vel: 8, ei: 4, paceF: 10, paceA: 0.9, sigma: 2.2, tauE: 5, tauI: 10, JE: 1.0, speed: 70 } },
+  { id: 'beta', name: 'Normal', short: 'beta · 20 Hz', note: 'Beta rhythm: awake and alert, everyday thinking. 20 times a second (20 Hz)', p: { Iext: 1.38, tau: 15, vel: 12, ei: 4, paceF: 20, paceA: 0.6, sigma: 2.4, tauE: 4, tauI: 8, JE: 1.0, speed: 45 } },
+  { id: 'gamma', name: 'Focus', short: 'gamma · 40 Hz', note: 'Gamma rhythm: hard thinking, fast in-step firing. 40 times a second (40 Hz)', p: { Iext: 1.45, tau: 10, vel: 25, ei: 3, paceF: 40, paceA: 0.7, sigma: 2.0, tauE: 2, tauI: 6, JE: 1.1, speed: 25 } },
+  { id: 'cascade', name: 'Overload', short: 'seizure-like', note: 'Runaway excitation: the inhibitory brakes are off, so activity spreads out of control, like a seizure', p: { Iext: 1.50, tau: 20, vel: 8, ei: 18, paceF: 10, paceA: 0, sigma: 2.6, tauE: 5, tauI: 10, JE: 3.0, speed: 60 } },
+];
+const UI = { parts: true, state: 0, sci: false, speed: 70, Istim: 4, preset: 'alpha', dti: false, shell: true, rot: true, paused: false };
+const ICON = {
+  alpha: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 12c2.5-5 5-5 7.5 0s5 5 7.5 0 4-4 5-2"/></svg>',
+  beta: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 12c1.5-4 3-4 4.5 0s3 4 4.5 0 3-4 4.5 0 3 4 4.5 0"/></svg>',
+  gamma: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 12l2-5 2 10 2-10 2 10 2-10 2 10 2-10 2 10 2-5"/></svg>',
+  cascade: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 14l3-1 2-9 3 16 3-14 2 10 2-6 2 4h3"/></svg>',
+  zap: '<svg class="ic fill" viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.5L9 22l10-12.5h-6.5z"/></svg>',
+  ctl: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+  sci: '<svg class="ic" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7 15h10"/></svg>',
+  pause: '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
+  play: '<svg class="ic fill" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
+  help: '<svg class="ic" viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4 2.8c-.7.3-1 .9-1 1.6V14M12 18h.01"/></svg>',
+};
+const STATE_COL = { alpha: '#4fc3ff', beta: '#5ee08a', gamma: '#b48cff', cascade: '#ff5e5e' };
+const btn = (ic, label, sub) => `${ICON[ic]}<span>${label}</span><small>${sub}</small>`;
+$('presets').innerHTML = PRESETS.map(p => `<button data-p="${p.id}" title="${p.note}" style="--c:${STATE_COL[p.id]}">${btn(p.id, p.name, p.short)}</button>`).join('');
+$('zap').innerHTML = btn('zap', 'Send a signal', 'zap a random spot');
+$('ctlBtn').innerHTML = btn('ctl', 'Settings', 'change how it behaves');
+$('pause').innerHTML = btn('pause', 'Pause', 'freeze time');
+$('helpBtn').innerHTML = btn('help', 'Help', 'what is what');
+
+const sliders = {
+  Iext: [v => `${v.toFixed(2)} nA · ${v < 1.0 ? 'Low' : v < 1.36 ? 'Medium' : v < 1.7 ? 'High' : 'Very high'}`],
+  Istim: [v => `${v.toFixed(1)} nA · ${v < 2.5 ? 'Gentle' : v < 5 ? 'Medium' : 'Strong'}`],
+  tau: [v => `${v.toFixed(0)} ms · ${v < 8 ? 'Very short' : v < 14 ? 'Short' : v < 26 ? 'Normal' : 'Long'}`],
+  vel: [v => `${v < 10 ? v.toFixed(1) : v.toFixed(0)} m/s · ${v < 3 ? 'Very slow' : v < 10 ? 'Slow' : v < 30 ? 'Normal' : v < 60 ? 'Fast' : 'Very fast'}`],
+  ei: [v => `g ${(16 / v).toFixed(1)} · ${v < 3.5 ? 'Strong' : v <= 5 ? 'Normal' : v < 10 ? 'Weak' : 'Almost off'}`],
+  speed: [v => `${v.toFixed(0)} ms/s · ${v < 40 ? 'Slow' : v < 120 ? 'Normal' : 'Fast'}`],
+};
+function syncUI() {
+  for (const k in sliders) { const v = k in P ? P[k] : UI[k]; $(k).value = v; $('o' + k).textContent = sliders[k][0](+v); }
+  for (const b of document.querySelectorAll('[data-p]')) b.classList.toggle('on', b.dataset.p === UI.preset);
+  $('state').value = UI.state; $('oState').textContent = UI.custom ? 'Custom (your settings)' : stateName(UI.state);
+  UI.shell = true; UI.rot = true; P.plast = true; if (!UI.parts) setParts(true);
+}
+function setState(x) {
+  // blend every physics value linearly between the two neighbouring brain states
+  x = Math.min(3, Math.max(0, x)); UI.state = x;
+  const i = Math.min(2, Math.floor(x)), f = x - i, a = PRESETS[i].p, b = PRESETS[i + 1].p, out = {};
+  for (const k in a) out[k] = a[k] + (b[k] - a[k]) * f;
+  const { speed, ...rest } = out; Object.assign(P, rest); UI.speed = Math.round(speed);
+  const r = Math.round(x); UI.preset = Math.abs(x - r) < 0.04 ? PRESETS[r].id : null; UI.custom = false;
+  sim.recompute(); syncUI();
+  $('oState').style.color = STATE_COL[PRESETS[Math.round(x)].id];
+  if (Math.abs(x - 2) < 0.04) mission('focus'); if (x > 2.96) mission('over');
+}
+function stateName(x) { const r = Math.round(x); if (Math.abs(x - r) < 0.04) return PRESETS[r].name; const i = Math.floor(x); return `${PRESETS[i].name} → ${PRESETS[i + 1].name}`; }
+function applyPreset(id) {
+  const k = PRESETS.findIndex(p => p.id === id); if (k < 0) return;
+  setState(k); toast(`${PRESETS[k].name}: ${PRESETS[k].note}`);
+  $('mood').textContent = PRESETS[Math.round(UI.state)].name;
+}
+$('state').addEventListener('input', e => setState(+e.target.value));
+$('state').addEventListener('change', e => { const x = +e.target.value, r = Math.round(x); toast(Math.abs(x - r) < 0.04 ? `${PRESETS[r].name}: ${PRESETS[r].note}` : `In between: ${Math.round((x - Math.floor(x)) * 100)}% of the way from ${PRESETS[Math.floor(x)].name} to ${PRESETS[Math.floor(x) + 1].name}`); });
+document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.p)));
+for (const k in sliders) $(k).addEventListener('input', e => {
+  const v = +e.target.value; if (k in P) P[k] = v; else UI[k] = v;
+  if (k in P) { UI.preset = null; UI.custom = true; sim.recompute(); }
+  syncUI();
+});
+$('pause').addEventListener('click', togglePause);
+$('ctlBtn').addEventListener('click', () => setDrawers(!$('panel').classList.contains('open'), UI.sci));
+$('sciBtn').addEventListener('click', () => setDrawers($('panel').classList.contains('open') && innerWidth > 900, !UI.sci));
+function setDrawers(ctl, sci) {
+  if (innerWidth <= 900 && ctl && sci) sci = false;          // one drawer at a time on small screens
+  UI.sci = sci; $('panel').classList.toggle('open', ctl); document.body.classList.toggle('science', sci); placeSci();
+  $('ctlBtn').classList.toggle('on', ctl); $('ctlBtn').setAttribute('aria-expanded', ctl);
+  $('sciBtn').classList.toggle('on', sci); $('sciBtn').setAttribute('aria-pressed', sci);
+  $('sciBtn').innerHTML = sci ? btn('sci', 'Close', 'back to the brain') : btn('sci', 'How it works', 'the science');
+  if (sci) mission('how');
+}
+function togglePause() { UI.paused = !UI.paused; $('pause').innerHTML = UI.paused ? btn('play', 'Play', 'start time again') : btn('pause', 'Pause', 'freeze time'); toast(UI.paused ? 'Paused: time is frozen. Press Play or Space to continue.' : 'Playing again'); $('pause').classList.toggle('on', UI.paused); }
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') { closeHelp(); return; }
+  if ($('welcome').classList.contains('open')) return;
+  if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePause(); }
+  else if (e.key >= '1' && e.key <= '4') applyPreset(PRESETS[+e.key - 1].id);
+  else if (e.key === 's' || e.key === 'S') zap();
+});
+function openHelp() { $('welcome').classList.add('open'); $('wGo').focus(); }
+function closeHelp() { $('welcome').classList.remove('open'); try { localStorage.setItem('brain-help-seen', '1'); } catch (e) {} }
+$('helpBtn').addEventListener('click', openHelp);
+$('wGo').addEventListener('click', closeHelp);
+$('welcome').addEventListener('click', e => { if (e.target.id === 'welcome') closeHelp(); });
+$('zap').addEventListener('click', () => zap());
+let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+
+/* ---------- renderer ---------- */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setClearColor(0x000000, 1);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 50);
+camera.position.set(-3.1, 0.75, 1.15);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.target.set(0, -0.08, -0.02); controls.enableDamping = true; controls.dampingFactor = 0.07;
+controls.minDistance = 0.4; controls.maxDistance = 8; controls.autoRotateSpeed = 0.45; controls.rotateSpeed = 0.7;
+const brain = new THREE.Group(); scene.add(brain);
+const composer = new THREE.EffectComposer(renderer);
+composer.addPass(new THREE.RenderPass(scene, camera));
+const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(512, 512), 0.8, 0.5, 0.12);
+composer.addPass(bloom);
+
+/* ---------- cortical shell: folded surface + Fresnel shader ---------- */
+const noise = (() => {
+  const G = [[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]];
+  const r = Core.rng(3), b = [...Array(256).keys()];
+  for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
+  const p = new Uint8Array(512); for (let i = 0; i < 512; i++) p[i] = b[i & 255];
+  const F3 = 1 / 3, G3 = 1 / 6;
+  const c = (x, y, z, gi) => { let t = 0.6 - x * x - y * y - z * z; if (t < 0) return 0; const g = G[gi % 12]; t *= t; return t * t * (g[0] * x + g[1] * y + g[2] * z); };
+  return (x, y, z) => {
+    const s = (x + y + z) * F3, i = Math.floor(x + s), j = Math.floor(y + s), k = Math.floor(z + s), t = (i + j + k) * G3;
+    const x0 = x - i + t, y0 = y - j + t, z0 = z - k + t;
+    let i1, j1, k1, i2, j2, k2;
+    if (x0 >= y0) { if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1; } else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1; } }
+    else { if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1; } else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1; } else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } }
+    const ii = i & 255, jj = j & 255, kk = k & 255;
+    return 32 * (c(x0, y0, z0, p[ii + p[jj + p[kk]]]) + c(x0 - i1 + G3, y0 - j1 + G3, z0 - k1 + G3, p[ii + i1 + p[jj + j1 + p[kk + k1]]]) +
+      c(x0 - i2 + 2 * G3, y0 - j2 + 2 * G3, z0 - k2 + 2 * G3, p[ii + i2 + p[jj + j2 + p[kk + k2]]]) + c(x0 - 1 + 0.5, y0 - 1 + 0.5, z0 - 1 + 0.5, p[ii + 1 + p[jj + 1 + p[kk + 1]]]));
+  };
+})();
+
+const shellMat = new THREE.ShaderMaterial({
+  uniforms: { uHov: { value: -1 }, uHovSide: { value: 1 }, uHovA: { value: 0 }, uAnat: { value: 1 }, uI: { value: 1 }, uHit: { value: new THREE.Vector3(9, 9, 9) }, uFlash: { value: 0 }, uA: { value: new THREE.Color(0x0b1846) }, uB: { value: new THREE.Color(0x58dcff) } },
+  vertexShader: `attribute float fold; attribute vec3 lcol; attribute float ctx; varying float vCtx; varying vec3 vLC; varying vec3 vN; varying vec3 vV; varying vec3 vW; varying float vF;
+    void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz);
+      vW = (modelMatrix*vec4(position,1.0)).xyz; vF = fold; vLC = lcol; vCtx = ctx; gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `uniform float uAnat; uniform float uHov; uniform float uHovSide; uniform float uHovA; varying float vCtx;
+    float cz(float y){ return -0.08 + 0.34*(0.74 - y); }                       // central sulcus
+    float sy(float z){ return -0.06 + 0.26*clamp((0.42 - z)/0.75, 0.0, 1.0); } // Sylvian fissure
+    float oz(float y){ return -0.62 + 0.15*(0.5 - y); }                        // parieto-occipital line
+    // colour of the lobe at p, and how far p is from that lobe's border
+    float lobeId(vec3 p, out float edge){
+      float eo = p.z - oz(p.y), es = p.y - sy(p.z), ec = max(p.z - cz(p.y), p.z - 0.45);
+      float sylv = p.z < 0.5 ? abs(es) : 1.0;
+      if (eo < 0.0) { edge = -eo; return 3.0; }
+      if (es < 0.0 && p.z < 0.5) { edge = min(min(-es, eo), 0.5 - p.z); return 2.0; }
+      if (ec > 0.0) { edge = min(min(ec, eo), sylv); return 0.0; }
+      edge = min(min(-ec, eo), sylv); return 1.0;
+    } uniform float uI; uniform vec3 uA; uniform vec3 uB; uniform vec3 uHit; uniform float uFlash;
+    varying vec3 vLC; varying vec3 vN; varying vec3 vV; varying vec3 vW; varying float vF;
+    void main(){ vec3 n = normalize(vN); float nd = abs(dot(n, normalize(vV)));
+      float rim = pow(1.0 - nd, 2.2);
+      float line = 1.0 - smoothstep(0.0, 0.42, vF);            // sulci drawn as glowing outlines, like a glass brain
+      float key = max(dot(n, normalize(vec3(-0.4, 0.8, 0.5))), 0.0);
+      vec3 lineCol = mix(vec3(0.62, 0.62, 1.0), vec3(0.5, 0.95, 1.0), rim);   // lavender face-on, cyan at the silhouette
+      vec3 glass = mix(uA, uB, rim) * (0.02 + 0.3*rim) + lineCol * line * (0.05 + 0.2*rim) + uB * 0.012 * key;
+      float edge = 1.0; float id = vCtx < 3.5 ? lobeId(vW, edge) : floor(vCtx + 0.5);
+      float border = 1.0 - smoothstep(0.006, 0.016, edge);                      // thin glowing outline between lobes
+      vec3 c = glass + vec3(0.85, 0.95, 1.0) * border * (0.22 + 0.25*rim) * uAnat * (gl_FrontFacing ? 1.0 : 0.35);
+      float hov = (abs(id - uHov) < 0.5 && (id > 3.5 || vW.x * uHovSide > 0.0)) ? uHovA : 0.0;   // light up the part under the mouse
+      c += vec3(0.6, 0.92, 1.0) * hov * (0.14 + 0.4*rim) * (gl_FrontFacing ? 1.0 : 0.4);
+      float d = distance(vW, uHit); c += vec3(1.0, 0.85, 0.5) * uFlash * exp(-d*d/0.012) * 0.8;
+      c *= gl_FrontFacing ? 1.0 : 0.22;
+      gl_FragColor = vec4(c*uI, 1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
+const LOBE_COL = [[1.0, 0.42, 0.62], [1.0, 0.85, 0.3], [0.42, 0.86, 0.36], [0.58, 0.52, 1.0], [0.78, 0.8, 0.86], [0.62, 0.64, 0.72]];  // frontal pink, parietal yellow, temporal green, occipital purple, cerebellum, brainstem
+function shellGeo(shape, ws, hs, fold, lobe) {
+  const g = new THREE.SphereGeometry(1, ws, hs), pa = g.attributes.position, n = pa.count;
+  for (let i = 0; i < n; i++) { const p = shape(pa.getX(i), pa.getY(i), pa.getZ(i)); pa.setXYZ(i, p[0], p[1], p[2]); }
+  g.computeVertexNormals();
+  const na = g.attributes.normal, fa = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), [v, d] = fold(x, y, z);
+    fa[i] = v; pa.setXYZ(i, x + na.getX(i) * d, y + na.getY(i) * d, z + na.getZ(i) * d);
+  }
+  g.computeVertexNormals(); g.setAttribute('fold', new THREE.BufferAttribute(fa, 1));
+  const lc = new Float32Array(n * 3), cx = new Float32Array(n); for (let i = 0; i < n; i++) { const k = lobe(pa.getX(i), pa.getY(i), pa.getZ(i)); lc.set(LOBE_COL[k], i * 3); cx[i] = k; }
+  g.setAttribute('lcol', new THREE.BufferAttribute(lc, 3)); g.setAttribute('ctx', new THREE.BufferAttribute(cx, 1));
+  return g;
+}
+const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+// Gyri: domain-warped simplex so ridges wind like real convolutions; |n| near 0 = narrow sulcus, elsewhere a broad rounded gyrus.
+const gyri = (x, y, z) => {
+  const wx = noise(x * 1.6 + 11, y * 1.6, z * 1.6) * 0.32, wy = noise(x * 1.6, y * 1.6 + 23, z * 1.6) * 0.32, wz = noise(x * 1.6, y * 1.6, z * 1.6 + 37) * 0.32;
+  const n = Math.abs(noise((x + wx) * 4.4, (y + wy) * 4.8, (z + wz) * 3.6));
+  const n2 = Math.abs(noise((x + wx) * 9 + 5, (y + wy) * 9, (z + wz) * 8));
+  let v = Math.min(sm(0.015, 0.26, n), 0.5 + 0.5 * sm(0, 0.2, n2));
+  const ax = Math.abs(x); let fis = 0;
+  // central sulcus: vertex -> down and forward to the Sylvian fissure
+  if (y > -0.02) { const cz = -0.08 + 0.34 * (0.74 - y) + 0.022 * Math.sin(y * 24); fis = Math.max(fis, Math.exp(-(((z - cz) / 0.025) ** 2)) * sm(-0.02, 0.1, y) * sm(0.06, 0.2, ax) * sm(0.72, 0.55, y) * 0.7); }
+  // lateral (Sylvian) fissure: separates temporal from frontal/parietal lobes, rising backwards
+  { const sy = -0.06 + 0.26 * Math.min(1, Math.max(0, (0.42 - z) / 0.75)); fis = Math.max(fis, Math.exp(-(((y - sy) / 0.035) ** 2)) * sm(0.56, 0.4, z) * sm(-0.42, -0.25, z) * sm(0.42, 0.62, ax)); }
+  // parieto-occipital and calcarine sulci on the medial wall
+  if (ax < 0.12) fis = Math.max(fis, Math.exp(-(((z + 0.62 - 0.15 * (0.5 - y)) / 0.03) ** 2)) * sm(-0.05, 0.1, y) * 0.8, Math.exp(-(((y + 0.02 + 0.1 * (z + 0.7)) / 0.03) ** 2)) * sm(-0.4, -0.6, z) * 0.7);
+  v = Math.min(v, 1 - fis);
+  return [v, (v - 1) * 0.04 - fis * 0.015];
+};
+const shellMeshes = [];
+for (const side of [-1, 1]) {
+  const m = new THREE.Mesh(shellGeo((x, y, z) => Core.hemiSurface(x, y, z, side), 200, 140, gyri, (x, y, z) => Core.cortexLobe([x, y, z])), shellMat);
+  brain.add(m); shellMeshes.push(m);
+}
+{ const C = Core.CEREB, Rr = Core.CEREB_R;
+  const m = new THREE.Mesh(shellGeo((x, y, z) => { const notch = Math.exp(-((x / 0.16) ** 2)); return [C[0] + x * Rr[0], C[1] + y * Rr[1] * (1 - 0.22 * notch * (y > 0 ? 1 : 0.5)), C[2] + z * Rr[2] * (1 - 0.18 * notch * (z < 0 ? 1 : 0))]; }, 160, 110,
+    (x, y, z) => { const a = Math.atan2(y - C[1], (z - C[2]) * 0.8); const v = sm(0, 0.5, Math.abs(Math.sin(a * 30 + noise(x * 5, y * 5, z * 5) * 1.2))); return [v, (v - 1) * 0.02]; }, () => 4), shellMat);
+  brain.add(m); shellMeshes.push(m); }
+{ const C = Core.STEM, Rr = Core.STEM_R, pons = y => Math.exp(-(((y - 0.35) / 0.3) ** 2));
+  const m = new THREE.Mesh(shellGeo((x, y, z) => [C[0] + x * Rr[0] * (1 + 0.55 * pons(y)), C[1] + y * Rr[1], C[2] + z * Rr[2] * (1 + 0.6 * pons(y)) + 0.05 * pons(y) - 0.08 * y], 72, 56,
+    (x, y, z) => [0.6 + 0.4 * sm(0, 0.3, Math.abs(noise(x * 7, y * 3, z * 7))), 0], () => 5), shellMat);
+  brain.add(m); shellMeshes.push(m); }
+
+/* ---------- white-matter fibres: one indexed LineSegments buffer ---------- */
+const fAct = new Float32Array(F * S), fW = new Float32Array(F * S), fKind = new Float32Array(F * S), fTan = new Float32Array(F * S * 3);
+const idx = new Uint32Array(F * (S - 1) * 2);
+for (let f = 0, q = 0; f < F; f++) {
+  for (let s = 0; s < S; s++) {
+    const k = f * S + s, a = Math.max(0, s - 1), b = Math.min(S - 1, s + 1);
+    const ax = (f * S + a) * 3, bx = (f * S + b) * 3;
+    let tx = model.samp[bx] - model.samp[ax], ty = model.samp[bx + 1] - model.samp[ax + 1], tz = model.samp[bx + 2] - model.samp[ax + 2];
+    const l = Math.hypot(tx, ty, tz) || 1; fTan[k * 3] = tx / l; fTan[k * 3 + 1] = ty / l; fTan[k * 3 + 2] = tz / l;
+    fKind[k] = sim.fInh[f]; fW[k] = 1;
+    if (s < S - 1) { idx[q++] = k; idx[q++] = k + 1; }
+  }
+}
+const fGeo = new THREE.BufferGeometry();
+fGeo.setAttribute('position', new THREE.BufferAttribute(model.samp, 3));
+const actAttr = new THREE.BufferAttribute(fAct, 1).setUsage(THREE.DynamicDrawUsage); fGeo.setAttribute('act', actAttr);
+const wAttr = new THREE.BufferAttribute(fW, 1).setUsage(THREE.DynamicDrawUsage); fGeo.setAttribute('wgt', wAttr);
+fGeo.setAttribute('kind', new THREE.BufferAttribute(fKind, 1));
+fGeo.setAttribute('tang', new THREE.BufferAttribute(fTan, 3));
+fGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+const fMat = new THREE.ShaderMaterial({
+  uniforms: { uDti: { value: 0 }, uBase: { value: 0.09 } },
+  vertexShader: `attribute float act; attribute float wgt; attribute float kind; attribute vec3 tang; uniform float uDti; uniform float uBase; varying vec3 vC;
+    void main(){ vec3 base = mix(vec3(0.36,0.48,0.9), abs(tang.zxy)*vec3(1.0,0.85,1.0)+0.05, uDti) * uBase * (0.55 + 0.45*clamp(wgt,0.0,2.5));
+      vec3 eCol = mix(vec3(1.0,0.9,0.62), vec3(1.0,0.6,0.12), smoothstep(0.3,1.0,act));
+      vec3 iCol = vec3(0.5,0.78,1.0);
+      vC = base + act * mix(eCol, iCol, kind) * 1.7;
+      gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `varying vec3 vC; void main(){ gl_FragColor = vec4(vC,1.0); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+brain.add(new THREE.LineSegments(fGeo, fMat));
+
+/* ---------- neural populations (nodes) and propagating spikes ---------- */
+const sprite = `varying vec3 vC; void main(){ vec2 d = gl_PointCoord-0.5; float r = dot(d,d)*4.0; if(r>1.0) discard; float a = exp(-r*3.2); gl_FragColor = vec4(vC*a,1.0); }`;
+const nFlash = new Float32Array(N), nV = new Float32Array(N), nKind = new Float32Array(N);
+for (let i = 0; i < N; i++) nKind[i] = model.inh[i];
+const nGeo = new THREE.BufferGeometry();
+nGeo.setAttribute('position', new THREE.BufferAttribute(model.pos, 3));
+const nFlashA = new THREE.BufferAttribute(nFlash, 1).setUsage(THREE.DynamicDrawUsage); nGeo.setAttribute('flash', nFlashA);
+const nVA = new THREE.BufferAttribute(nV, 1).setUsage(THREE.DynamicDrawUsage); nGeo.setAttribute('vn', nVA);
+nGeo.setAttribute('kind', new THREE.BufferAttribute(nKind, 1));
+nGeo.setAttribute('nid', new THREE.BufferAttribute(new Float32Array(N).map((_, i) => i), 1));
+const pxScale = { value: 1 }, probeSel = { value: -1 };
+const nMat = new THREE.ShaderMaterial({
+  uniforms: { uS: pxScale, uProbe: probeSel },
+  vertexShader: `attribute float flash; attribute float vn; attribute float kind; attribute float nid; uniform float uS; uniform float uProbe; varying vec3 vC;
+    void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0);
+      float pr = abs(nid - uProbe) < 0.5 ? 1.0 : 0.0;
+      vec3 rest = mix(vec3(0.15,0.55,0.62), vec3(0.35,0.5,0.95), kind) * (0.25 + 0.75*vn*vn);
+      vec3 hot = mix(vec3(1.0,0.78,0.35), vec3(0.65,0.85,1.0), kind);
+      vC = rest + hot*flash*1.6 + vec3(1.0,0.9,0.6)*pr*0.9;
+      gl_PointSize = uS * (0.028 + 0.05*flash + 0.03*pr) / -mv.z; gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+brain.add(new THREE.Points(nGeo, nMat));
+
+const PMAX = 14000;
+const pF = new Int32Array(PMAX), pT = new Float64Array(PMAX); let pN = 0;
+const pPos = new Float32Array(PMAX * 3), pAmp = new Float32Array(PMAX), pKind = new Float32Array(PMAX);
+const pGeo = new THREE.BufferGeometry();
+const pPosA = new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage), pAmpA = new THREE.BufferAttribute(pAmp, 1).setUsage(THREE.DynamicDrawUsage), pKindA = new THREE.BufferAttribute(pKind, 1).setUsage(THREE.DynamicDrawUsage);
+pGeo.setAttribute('position', pPosA); pGeo.setAttribute('amp', pAmpA); pGeo.setAttribute('kind', pKindA);
+const pMat = new THREE.ShaderMaterial({
+  uniforms: { uS: pxScale },
+  vertexShader: `attribute float amp; attribute float kind; uniform float uS; varying vec3 vC;
+    void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = mix(vec3(1.0,0.72,0.28), vec3(0.6,0.84,1.0), kind) * amp * 1.7;
+      gl_PointSize = uS * 0.03 * (0.5 + amp) / -mv.z; gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const pPoints = new THREE.Points(pGeo, pMat); pPoints.frustumCulled = false; brain.add(pPoints);
+
+/* ---------- raster / spikes history ---------- */
+const RMAX = 120000, rI = new Int32Array(RMAX), rT = new Float64Array(RMAX); let rHead = 0, rCount = 0;
+const regionStart = []; { let last = -1, lastSide = 0; for (let i = 0; i < N; i++) { const key = model.reg[i] * 3 + (model.reg[i] === 0 ? model.side[i] + 1 : 0); if (key !== last) { regionStart.push([i, ['L cortex', 'R cortex', 'Thalamus', 'Cerebellum', 'Stem'][model.reg[i] === 0 ? (model.side[i] < 0 ? 0 : 1) : model.reg[i] + 1]]); last = key; } } }
+
+/* ---------- click to stimulate ---------- */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let downXY = null;
+canvas.addEventListener('pointerdown', e => { downXY = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 5 || e.button !== 0) return;
+  const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(shellMeshes)[0]; if (!hit) return;
+  stimAt(hit.point, hit.object);
+});
+const JOBS = { 'frontal cortex': ['Frontal lobe', 'planning, decisions and movement'], 'parietal cortex': ['Parietal lobe', 'touch and sense of space'],
+  'temporal cortex': ['Temporal lobe', 'hearing, memory and language'], 'occipital cortex': ['Occipital lobe', 'vision'],
+  'cerebellum': ['Cerebellum', 'balance and smooth movement'], 'brainstem': ['Brainstem', 'breathing and heartbeat'], 'thalamus': ['Thalamus', 'relay station for the senses'] };
+function partAt(p, obj) { const c = Core.HEMI_C(p.x < 0 ? -1 : 1), q = [p.x + (c[0] - p.x) * 0.12, p.y + (c[1] - p.y) * 0.12, p.z + (c[2] - p.z) * 0.12]; const k = obj === shellMeshes[2] ? 'cerebellum' : obj === shellMeshes[3] ? 'brainstem' : Core.LOBES[Core.cortexLobe([p.x, p.y, p.z])]; return { q, k, side: Math.abs(p.x) < 0.05 || !/cortex/.test(k) ? '' : (p.x < 0 ? 'left ' : 'right ') }; }
+function stimAt(point, obj) {
+  mission('zap');
+  const { q, k, side } = partAt(point, obj);      // aim a few mm beneath the surface, into grey matter
+  const n = sim.stimulate(q, 0.13, UI.Istim, 30);
+  let best = 0, bd = 1e9; for (let i = 0; i < N; i++) { const d = Math.hypot(model.pos[i * 3] - q[0], model.pos[i * 3 + 1] - q[1], model.pos[i * 3 + 2] - q[2]); if (d < bd) { bd = d; best = i; } }
+  setProbe(best);
+  shellMat.uniforms.uHit.value.copy(point); shellMat.uniforms.uFlash.value = 1;
+  const j = JOBS[k] || [k, ''];
+  showClickLabel(point, side ? side[0].toUpperCase() + side.slice(1) + j[0].toLowerCase() : j[0], j[1], countText(k, side));
+  toast(`Signal sent: ${n} groups of neurons fired. Watch the gold spread.`);
+  $('hint').style.opacity = 0;
+}
+function zap() {
+  let i; do { i = Math.floor(Math.random() * N); } while (model.reg[i] !== 0);
+  const p = new THREE.Vector3(model.pos[i * 3], model.pos[i * 3 + 1], model.pos[i * 3 + 2]), c = Core.HEMI_C(model.side[i]);
+  stimAt(p.add(p.clone().sub(new THREE.Vector3(c[0], c[1], c[2])).multiplyScalar(0.12)));
+}
+let hoverT = 0;
+const PART_ID = { 'frontal cortex': 0, 'parietal cortex': 1, 'temporal cortex': 2, 'occipital cortex': 3, 'cerebellum': 4, 'brainstem': 5 };
+let hovering = false;
+function hoverOff() { hovering = false; shellMat.uniforms.uHov.value = shellMat.uniforms.uHov.value; hoverTarget = 0; clickT = -1e9; canvas.style.cursor = 'grab'; }
+let hoverTarget = 0;
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;
+  if (e.buttons) { hoverOff(); return; }            // dragging to turn the brain
+  const now = performance.now(); if (now - hoverT < 40) return; hoverT = now;
+  const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(shellMeshes)[0];
+  if (!hit || !UI.shell) { hoverOff(); return; }
+  const { k, side } = partAt(hit.point, hit.object), j = JOBS[k] || [k, ''];
+  shellMat.uniforms.uHov.value = PART_ID[k] ?? -1; shellMat.uniforms.uHovSide.value = hit.point.x < 0 ? -1 : 1; hoverTarget = 1;
+  showClickLabel(hit.point, side ? side[0].toUpperCase() + side.slice(1) + j[0].toLowerCase() : j[0], j[1], countText(k, side)); hovering = true; if (k === 'cerebellum') mission('find');
+  canvas.style.cursor = 'pointer';
+});
+canvas.addEventListener('pointerleave', hoverOff);
+function setProbe(i) { sim.probe = i; probeSel.value = i; const p = [model.pos[i * 3], model.pos[i * 3 + 1], model.pos[i * 3 + 2]]; $('pName').textContent = `${model.side[i] < 0 ? 'left' : 'right'} ${Core.lobeOf(p).replace(' cortex', ' lobe')}`; }
+setProbe(40);
+
+
+/* ---------- name label that appears where you click, follows the brain, then fades ---------- */
+const lv = new THREE.Vector3(), clickAt = new THREE.Vector3(); let clickT = -1e9;
+function mission() {}
+
+/* ---------- neuron counts per part, counted from the model ---------- */
+const COUNT = {};          // key -> [excite, calm]
+for (let i = 0; i < N; i++) {
+  const p = [model.pos[i * 3], model.pos[i * 3 + 1], model.pos[i * 3 + 2]], sd = model.side[i] < 0 ? 'left' : 'right';
+  const k = model.reg[i] === 1 ? 'thalamus' : model.reg[i] === 2 ? 'cerebellum' : model.reg[i] === 3 ? 'brainstem' : Core.LOBES[Core.cortexLobe(p)];
+  for (const key of [k, sd + ' ' + k]) { COUNT[key] = COUNT[key] || [0, 0]; COUNT[key][model.inh[i]]++; }
+}
+const nOf = key => COUNT[key] ? COUNT[key][0] + COUNT[key][1] : 0;
+function countText(k, side) { const c = COUNT[(side ? side.trim() + ' ' : '') + k] || COUNT[k]; return c ? `${c[0] + c[1]} neuron groups (${c[0]} excitatory, ${c[1]} inhibitory)` : ''; }
+{
+  let e = 0, c = 0; for (let i = 0; i < N; i++) model.inh[i] ? c++ : e++;
+  $('nTotal').innerHTML = `<b>${N}</b> neurons · <b>${e}</b> excitatory · <b>${c}</b> inhibitory`;
+  const rows = [['Frontal lobe', 'frontal cortex'], ['Parietal lobe', 'parietal cortex'], ['Temporal lobe', 'temporal cortex'], ['Occipital lobe', 'occipital cortex'], ['Thalamus', 'thalamus'], ['Cerebellum', 'cerebellum'], ['Brainstem', 'brainstem']];
+  $('ntab').innerHTML = '<thead><tr><th>Part</th><th>Left</th><th>Right</th><th>Total</th></tr></thead><tbody>' +
+    rows.map(([nm, k]) => `<tr><td>${nm}</td><td>${nOf('left ' + k)}</td><td>${nOf('right ' + k)}</td><td>${nOf(k)}</td></tr>`).join('') +
+    `<tr class="tot"><td>All parts</td><td></td><td></td><td>${N}</td></tr></tbody>`;
+}
+function showClickLabel(point, name, job, extra) {
+  clickAt.copy(point); clickT = performance.now();
+  $('clickLabel').innerHTML = `<i></i><span><b>${name}</b>${job}${extra ? `<em>${extra}</em>` : ''}</span>`;
+}
+function placeLabels() {
+  const el = $('clickLabel'), age = (performance.now() - clickT) / 1000;
+  if (hovering) clickT = performance.now();
+  if (age > 4.5) { el.style.opacity = 0; return; }
+  lv.copy(clickAt).project(camera);
+  el.style.left = ((lv.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - lv.y) / 2 * innerHeight) + 'px';
+  el.style.opacity = age < 3.8 ? 1 : 1 - (age - 3.8) / 0.7;
+}
+function setParts(on) {
+  UI.parts = on; document.body.classList.toggle('noparts', !on);
+}
+
+/* ---------- 2D scopes ---------- */
+const ctxs = {};
+function fit(id) { const c = $(id), d = Math.min(devicePixelRatio, 2), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return ctxs[id] || (ctxs[id] = c.getContext('2d')); }
+const REG_NAMES = { 'L cortex': 'Left cortex', 'R cortex': 'Right cortex', 'Thalamus': 'Thalamus', 'Cerebellum': 'Cerebellum', 'Stem': 'Brainstem' };
+function rasterBands(H, d) {
+  const regs = regionStart.map(([i, nm], k) => ({ i, n: (regionStart[k + 1] ? regionStart[k + 1][0] : N) - i, nm: REG_NAMES[nm] || nm }));
+  const minH = 20 * d; let small = 0, bigN = 0;
+  regs.forEach(r => { if (r.n / N * H < minH) small += minH; else bigN += r.n; });
+  let y = 0; regs.forEach(r => { r.h = r.n / N * H < minH ? minH : r.n / bigN * (H - small); r.y = y; y += r.h; });
+  return regs;
+}
+const rowOf = new Int16Array(N);
+function drawRaster(win) {
+  const g = fit('raster'), W = g.canvas.width, H = g.canvas.height, d = Math.min(devicePixelRatio, 2); if (!W || !H) return;
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  const t1 = sim.t, t0 = t1 - win, pad = 120 * d, w = W - pad, bands = rasterBands(H - 6 * d, d);
+  g.font = `600 ${12 * d}px Inter,sans-serif`; g.textBaseline = 'middle';
+  const ys = new Float32Array(N), hs = new Float32Array(bands.length);
+  bands.forEach((r, k) => {
+    g.fillStyle = k % 2 ? 'rgba(95,230,239,.035)' : 'rgba(95,230,239,.08)'; g.fillRect(0, r.y, W, r.h);
+    g.fillStyle = 'rgba(95,230,239,.45)'; if (k) g.fillRect(0, r.y, W, Math.max(1, d));
+    g.fillStyle = '#cfe9ee'; g.fillText(`${r.nm} (${r.n})`, 6 * d, r.y + r.h / 2);
+    for (let q = 0; q < r.n; q++) { ys[r.i + q] = r.y + 1 * d + q / r.n * (r.h - 2 * d); rowOf[r.i + q] = k; }
+    hs[k] = Math.max(1, (r.h - 2 * d) / r.n * 0.9 + 0.5);
+  });
+  const dw = Math.max(1, 1.4 * d);
+  for (const [kind, col] of [[0, '#ffcf73'], [1, '#8fcaff']]) {
+    g.fillStyle = col;
+    for (let k = 0; k < rCount; k++) {
+      const j = (rHead - 1 - k + RMAX) % RMAX, t = rT[j]; if (t < t0) break;
+      const i = rI[j]; if (model.inh[i] !== kind) continue;
+      g.fillRect(pad + (t - t0) / win * w, ys[i], dw, Math.min(3 * d, hs[rowOf[i]]));
+    }
+  }
+  g.fillStyle = 'rgba(217,242,245,.5)';
+  const step = win > 600 ? 200 : win > 250 ? 100 : win > 120 ? 50 : 20;
+  for (let tt = Math.ceil(t0 / step) * step; tt <= t1; tt += step) g.fillRect(pad + (tt - t0) / win * w, H - 5 * d, 1, 5 * d);
+  $('rWin').textContent = `gold = excitatory (go) · blue = inhibitory (brake)`;
+}
+let lfpScale = [0, 1];
+const BANDS = [['δ', 2, 4], ['θ', 4, 8], ['α', 8, 13], ['β', 13, 30], ['γ', 30, 90]];
+let spec = null, specPeak = 0;
+function computeSpectrum() {
+  const n = 512, L = sim.lfpIdx; if (L < n) { spec = null; return; }
+  const x = new Float32Array(n); let mu = 0; for (let k = 0; k < n; k++) { x[k] = sim.lfp[(L - n + k) & 4095]; mu += x[k]; } mu /= n;
+  for (let k = 0; k < n; k++) x[k] = (x[k] - mu) * (0.5 - 0.5 * Math.cos(2 * Math.PI * k / (n - 1)));
+  const out = []; let best = 0, mx = 0;
+  for (let f = 2; f <= 90; f += 2) { let re = 0, im = 0; const w = 2 * Math.PI * f / 1000; for (let k = 0; k < n; k++) { re += x[k] * Math.cos(w * k); im += x[k] * Math.sin(w * k); } const p = re * re + im * im; out.push(p); if (p > mx) { mx = p; best = f; } }
+  spec = out.map(p => p / (mx || 1)); specPeak = best;
+}
+function bandOf(f) { const b = BANDS.find(([, a, c]) => f >= a && f < c); return b ? b[0] : ''; }
+
+/* ---------- main loop ---------- */
+let last = performance.now(), accum = 0, hudT = 0, specT = 0, wT = 0, fpsN = 0, fpsT = 0;
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h);
+  bloom.resolution.set(w / 2, h / 2);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  pxScale.value = h * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+}
+// Layout: graphs sit on the bottom edge, the button bar just above them, and the 3D view is
+// re-centred (and slightly shrunk) into the free space above, so nothing covers the brain.
+const view = { dy: 0, zoom: 1, tDy: 0, tZoom: 1 };
+function placeSci() {
+  const top = $('hud').getBoundingClientRect().bottom + 10;
+  if (UI.sci) { $('scope').style.bottom = '16px'; $('dock').style.bottom = (16 + $('scope').offsetHeight + 10) + 'px'; }
+  else $('dock').style.bottom = '16px';
+  const dockTop = $('dock').getBoundingClientRect().top;
+  $('sciStats').style.top = top + 'px'; $('sciStats').style.maxHeight = Math.max(120, dockTop - 20 - top) + 'px';
+  $('panel').style.maxHeight = (dockTop - 26) + 'px';
+  $('toast').style.bottom = (innerHeight - dockTop + 10) + 'px';
+  const freeTop = innerWidth > 900 ? 64 : $('hud').getBoundingClientRect().bottom + 6, freeBottom = dockTop - 6, freeH = Math.max(120, freeBottom - freeTop);
+  view.tDy = innerHeight / 2 - (freeTop + freeBottom) / 2;
+  view.tZoom = Math.min(1, Math.max(0.45, freeH / innerHeight * 1.02));
+}
+function applyView() {
+  view.dy += (view.tDy - view.dy) * 0.12; view.zoom += (view.tZoom - view.zoom) * 0.12;
+  camera.setViewOffset(innerWidth, innerHeight, 0, view.dy, innerWidth, innerHeight);
+  camera.zoom = view.zoom; camera.updateProjectionMatrix();
+  pxScale.value = innerHeight * renderer.getPixelRatio() * view.zoom / (2 * Math.tan(camera.fov * Math.PI / 360));
+}
+addEventListener('resize', () => { resize(); placeSci(); }); resize();
+const homeCam = new THREE.Vector3(), homeTarget = controls.target.clone();
+{ const a = innerWidth / innerHeight; if (a < 1.3) { const off = camera.position.clone().sub(controls.target); off.multiplyScalar(Math.min(2.2, 1.3 / Math.max(a, 0.4))); camera.position.copy(controls.target).add(off); } }
+homeCam.copy(camera.position);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtw = Math.min(0.05, (now - last) / 1000); last = now;
+  // --- advance the biophysics: UI.speed model-ms per wall second, Δt = 0.1 ms Euler steps
+  if (!UI.paused) { accum += UI.speed * dtw / sim.DT; const n = Math.min(Math.floor(accum), 4000); accum -= Math.floor(accum); sim.advance(n); }
+  const t = sim.t, fs = sim.frameSpikes;
+  for (let k = 0; k < fs.length; k += 2) {
+    const i = fs[k], ts = fs[k + 1];
+    rI[rHead] = i; rT[rHead] = ts; rHead = (rHead + 1) % RMAX; if (rCount < RMAX) rCount++;
+    for (let q = sim.outS[i]; q < sim.outS[i + 1] && pN < PMAX; q++) { pF[pN] = sim.outL[q]; pT[pN] = ts; pN++; }
+  }
+  fs.length = 0;
+  // --- fibre glow: decay, then paint every travelling action potential (head + trailing wake)
+  const dec = Math.exp(-dtw / 0.3);
+  for (let k = 0; k < fAct.length; k++) fAct[k] *= dec;
+  let live = 0;
+  for (let k = 0; k < pN; k++) {
+    const f = pF[k], prog = (t - pT[k]) / sim.delayMs[f];
+    if (prog >= 1) { pN--; pF[k] = pF[pN]; pT[k] = pT[pN]; k--; continue; }
+    if (prog < 0) continue;
+    const amp = Math.pow(sim.fid[f], prog) * (0.55 + 0.25 * Math.min(2, sim.w[f]));   // cable decay e^(−x/λ)
+    const h = prog * (S - 1), j = Math.floor(h), fr = h - j, base = f * S;
+    for (let q = 0; q < 5; q++) { const s = j - q; if (s < 0) break; const v = amp * (1 - q * 0.19); if (fAct[base + s] < v) fAct[base + s] = v; }
+    if (j + 1 < S && fAct[base + j + 1] < amp * fr) fAct[base + j + 1] = amp * fr;
+    const a = (base + j) * 3, b = (base + Math.min(S - 1, j + 1)) * 3, o = live * 3;
+    pPos[o] = model.samp[a] + (model.samp[b] - model.samp[a]) * fr; pPos[o + 1] = model.samp[a + 1] + (model.samp[b + 1] - model.samp[a + 1]) * fr; pPos[o + 2] = model.samp[a + 2] + (model.samp[b + 2] - model.samp[a + 2]) * fr;
+    pAmp[live] = amp; pKind[live] = sim.fInh[f]; live++;
+  }
+  pGeo.setDrawRange(0, live); pPosA.needsUpdate = pAmpA.needsUpdate = pKindA.needsUpdate = true;
+  actAttr.needsUpdate = true;
+  // --- node glow: spike flash + depolarisation
+  const flashDur = Math.max(2.5, UI.speed * 0.16);
+  for (let i = 0; i < N; i++) { const e = (t - sim.lastSpike[i]) / flashDur; nFlash[i] = e < 1 ? (1 - e) * (1 - e) : 0; nV[i] = Math.min(1, Math.max(0, (sim.V[i] + 75) / 20)); }
+  nFlashA.needsUpdate = nVA.needsUpdate = true;
+  // --- slow updates
+  wT += dtw; if (wT > 0.5) { wT = 0; for (let f = 0; f < F; f++) { const w = sim.w[f]; for (let s = 0; s < S; s++) fW[f * S + s] = w; } wAttr.needsUpdate = true; }
+  fMat.uniforms.uDti.value += ((UI.dti ? 1 : 0) - fMat.uniforms.uDti.value) * 0.1;
+  fMat.uniforms.uBase.value = UI.dti ? 0.22 : 0.09;
+  shellMat.uniforms.uI.value += ((UI.shell ? 1 : 0) - shellMat.uniforms.uI.value) * 0.12;
+  shellMeshes.forEach(m => m.visible = shellMat.uniforms.uI.value > 0.01);
+  shellMat.uniforms.uFlash.value *= Math.exp(-dtw / 0.5);
+  controls.autoRotate = UI.rot && !UI.paused; controls.update(); applyView();
+
+  shellMat.uniforms.uAnat.value += ((UI.parts ? 1 : 0) - shellMat.uniforms.uAnat.value) * 0.12;
+  shellMat.uniforms.uHovA.value += (hoverTarget - shellMat.uniforms.uHovA.value) * 0.2;
+  composer.render();
+  placeLabels();
+
+  const win = Math.max(60, UI.speed * 5);
+  drawRaster(win);
+  specT += dtw; if (specT > 0.35) { specT = 0; computeSpectrum(); }
+  drawProbe();
+  hudT += dtw; fpsN++;
+  if (hudT > 0.2) {
+    hudT = 0; placeSci();
+    const mvv = sim.mv[(sim.lfpIdx - 1) & 4095];
+    const rt = sim.rate(); $('meter').style.width = Math.min(100, rt / 60 * 100) + '%';
+    if (!UI.paused) $('mood').textContent = rt > 38 ? 'Overload' : !spec ? PRESETS[Math.round(UI.state)].name : specPeak >= 30 ? 'Focus' : specPeak >= 14 ? 'Normal' : 'Calm';
+    $('fTau').textContent = `${P.tau.toFixed(0)} ms`;
+    $('sD').textContent = `${sim.delayMean.toFixed(1)} ms`;
+    $('sFid').textContent = `${(sim.fidMean * 100).toFixed(0)}%`;
+    { const pc = Math.round((sim.meanW() - 1) * 100); $('sW').textContent = pc === 0 ? 'same' : `${pc > 0 ? '+' : ''}${pc}% ${pc > 0 ? 'stronger' : 'weaker'}`; }
+    $('pV').textContent = `${sim.V[sim.probe].toFixed(1)} mV`;
+  }
+}
+function drawProbe() {
+  const g = fit('probe'), W = g.canvas.width, H = g.canvas.height, d = Math.min(devicePixelRatio, 2); if (!W || !H) return;
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  const lo = -80, hi = 22, Y = v => H - (v - lo) / (hi - lo) * H;
+  g.setLineDash([3 * d, 3 * d]); g.strokeStyle = 'rgba(255,195,92,.45)'; g.lineWidth = d;
+  g.beginPath(); g.moveTo(0, Y(-55)); g.lineTo(W, Y(-55)); g.stroke();
+  g.strokeStyle = 'rgba(95,230,239,.3)'; g.beginPath(); g.moveTo(0, Y(-70)); g.lineTo(W, Y(-70)); g.stroke(); g.setLineDash([]);
+  g.font = `${11 * d}px Inter,sans-serif`; g.fillStyle = '#7fa3aa'; g.textBaseline = 'bottom';
+  g.fillText('V_th −55', W - 58 * d, Y(-55) - 1); g.fillText('V_rest −70', W - 68 * d, Y(-70) - 1);
+  const n = Math.min(Math.floor(Math.max(40, UI.speed * 3) / sim.DT), 8000, sim.pIdx), L = sim.pIdx; if (n < 2) return;
+  g.strokeStyle = '#ffe2a6'; g.lineWidth = 1.2 * d; g.beginPath();
+  const stride = Math.max(1, Math.floor(n / W));
+  for (let k = 0, px = 0; k < n; k += stride, px++) {
+    let v = sim.probeV[(L - n + k) & 8191];
+    for (let s = 1; s < stride; s++) { const u = sim.probeV[(L - n + k + s) & 8191]; if (u > v) v = u; }   // keep spikes visible when decimating
+    const x = k / n * W, y = Y(v); k ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.stroke();
+}
+
+/* ---------- state across reloads ---------- */
+function snapshot() { return { P: { Iext: P.Iext, tau: P.tau, vel: P.vel, ei: P.ei, plast: P.plast, paceF: P.paceF, paceA: P.paceA, sigma: P.sigma, tauE: P.tauE, tauI: P.tauI, JE: P.JE }, UI: { parts: UI.parts, state: UI.state, sci: UI.sci, speed: UI.speed, Istim: UI.Istim, preset: UI.preset, dti: UI.dti, shell: UI.shell, rot: UI.rot } }; }
+function start(data) {
+  applyPreset('alpha');
+  if (data && data.P) { Object.assign(P, data.P); Object.assign(UI, data.UI || {}); sim.recompute(); syncUI(); }
+  setDrawers(false, UI.sci); placeSci(); setParts(UI.parts !== false);
+  let seen = false; try { seen = !!localStorage.getItem('brain-help-seen'); } catch (e) {}
+  if (!seen) openHelp();
+  window.claude?.hot?.snapshot?.(snapshot);
+  $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 700);
+  requestAnimationFrame(t => { last = t; frame(t); });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
