@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>3D brain tractography and neural simulation</title>
 <meta name="claude:search" content="An interactive 3D brain on a black background: a translucent cyan cortex with folded gyri, filled with glowing white-matter fibre tracts in the style of DTI tractography. A leaky integrate-and-fire network runs live inside it, sending action potentials along the fibres with conduction delays, cable attenuation and Hebbian plasticity. You orbit the brain, click the cortex to inject current, adjust physics sliders and brain-state presets, and watch a raster plot, LFP trace and spectrum.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -179,24 +183,109 @@ body.noparts #labels{display:none}
 #hud.win{animation:win .5s ease}
 body.science #qList,body.science #hud .line{display:none}
 body.science #sciStats{width:340px}
-@media (max-width:900px){#qList{display:none}}
 @media (prefers-reduced-motion:reduce){#dock #zap,#hud.win{animation:none}#dock button{transition:none}}
 #loading{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);font-size:15px;background:#000;z-index:9;transition:opacity .6s}
 
-@media (max-width:900px){
-  #hint{display:none}
-  #hud{right:16px;width:auto;padding:10px 14px}
+/* ---------- phones and tablets ----------
+   compact = phones, and tablets held upright: full-width dock, drawers become bottom sheets
+   side    = phones held sideways: dock on the right, sheets on the left, brain in between
+   Keep these queries in step with COMPACT and SIDE in the script. */
+:root{--k:1;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button,summary,label{touch-action:manipulation}
+#gl,#hud,#dock,#hint{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#panel,#sciStats,#welcome .card{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#toast{width:max-content}
+.touch{display:none}
+@media (hover:none) and (pointer:coarse){
+  .touch{display:revert}
+  .mouse{display:none!important}
+}
+/* text scale: --k grows the type on touch screens, and more on a tablet */
+@media (pointer:coarse){:root{--k:1.07}}
+@media (pointer:coarse) and (min-width:700px) and (min-height:600px){:root{--k:1.15}}
+@media (pointer:coarse){
+  body{font-size:calc(15px*var(--k))}
+  .row label{font-size:calc(15px*var(--k))}
+  .row small,.hintp,.fcard,.mini,.eq,dl.gloss,#ntab,.keys2,.cell .t,.line{font-size:calc(13px*var(--k))}
+  .row .lr,.legend,.nnote{font-size:calc(12.5px*var(--k))}
+  .fcard h3,h2,summary{font-size:calc(15px*var(--k))}
+  .fcard .f{font-size:calc(16px*var(--k))}
+  #stateBox label,#toast,#hint{font-size:calc(14px*var(--k))}
+  #clickLabel span{font-size:calc(13px*var(--k))}
+  #clickLabel b{font-size:calc(15px*var(--k))}
+  /* finger-sized sliders: the whole 40px strip can be touched, the coloured bar stays slim */
+  input[type=range]{height:40px;touch-action:pan-y}
+  summary{min-height:44px}
+  #state{height:40px;margin:0 12.5%;background:none;box-shadow:none}
+  .row label output{flex:none}
+  #state::-webkit-slider-runnable-track{height:12px;border-radius:8px;background:linear-gradient(90deg,#4fc3ff,#5ee08a,#b48cff,#ff5e5e)}
+  #state::-webkit-slider-thumb{width:32px;height:32px;margin-top:-10px}
+  #state::-moz-range-track{height:12px;border-radius:8px;background:linear-gradient(90deg,#4fc3ff,#5ee08a,#b48cff,#ff5e5e)}
+}
+/* tablet held sideways: desktop layout, with the dock on one row so the brain gets the height */
+@media (pointer:coarse) and (min-width:901px) and (min-height:501px) and (orientation:landscape){
+  #dock{width:max-content;flex-wrap:nowrap}
+  #stateBox{flex:0 1 400px}
+  #dock button small,.sep{display:none}
+  #dock>button{min-height:64px;white-space:nowrap}
+  #dock #zap{min-width:0}
+  #hint{left:322px;transform:none}
+}
+#clickLabel.flip{flex-direction:row-reverse;transform:translate(calc(-100% + 9px),-50%)}
+
+@media (max-width:900px),(max-height:500px),(max-width:1100px) and (orientation:portrait){
+  #hint,#tip,#qList,.sep{display:none}
+  #hud{left:calc(10px + var(--sl));right:calc(10px + var(--sr));top:calc(10px + var(--st));width:auto;padding:10px 14px;display:grid;grid-template-columns:1fr auto;align-items:baseline;column-gap:12px}
   #hud .sub{display:none}
-  .stat b{font-size:19px}
-  #panel{left:16px;right:16px;top:auto;bottom:150px;width:auto;max-height:55%;z-index:4}
-  #sciStats{display:none!important}
-  body.science #scope{grid-template-columns:1fr;bottom:150px;height:150px}
-  body.science #scope .right{display:none}
-  .sep{display:none}
-  #dock button{padding:6px 10px}
+  #hud h1{font-size:calc(18px*var(--k));margin:0}
+  #hud #mood{font-size:calc(20px*var(--k));margin:0}
+  #hud .meter,#hud .line{grid-column:1/-1}
+  #hud .meter{margin-top:8px}
+  #hud .line{margin-top:6px}
+  #nTotal{font-size:calc(12px*var(--k))}
+
+  #dock{left:0;right:0;margin:0 auto;transform:none;transition:none;bottom:calc(10px + var(--sb));width:calc(100% - 20px - var(--sl) - var(--sr));max-width:680px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:8px;align-items:stretch}
+  #stateBox{grid-column:1/-1;width:100%;padding:0}
+  #dock button,body.science #dock button{padding:6px 2px;min-height:58px;justify-content:flex-start;font-size:calc(12px*var(--k));line-height:1.15}
+  #dock #presets button{min-height:52px}
   #dock button small{display:none}
-  #tip{display:none}
-  #toast{bottom:150px}
+  #dock #zap{min-width:0}
+  #dock #zap .ic{width:22px;height:22px}
+
+  #panel,#sciStats,body.science #sciStats{left:0;right:0;top:auto;margin:0 auto;width:calc(100% - 20px - var(--sl) - var(--sr));max-width:680px;padding:14px 16px;z-index:4;background:rgba(3,10,13,.92)}
+  body.science #sciStats #scope{position:static;height:230px;margin:10px 0;padding:10px 12px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .cell .t{flex-direction:column;gap:2px}
+  .cell .t em{white-space:normal}
+  #clickLabel span{max-width:min(220px,42vw)}
+  #welcome{padding:calc(12px + var(--st)) calc(12px + var(--sr)) calc(12px + var(--sb)) calc(12px + var(--sl))}
+  #welcome .card{padding:18px 18px 0;max-height:100%}
+  #welcome .keys b{min-width:0;margin-right:4px}
+  #wGo{position:sticky;bottom:12px;margin-bottom:12px;background:#4a3a1e;box-shadow:0 14px 0 #040c10}
+}
+@media (min-width:700px) and (min-height:600px) and (max-width:900px),(min-width:700px) and (max-width:1100px) and (orientation:portrait){
+  #hud{right:auto;width:340px}
+  #dock button,body.science #dock button{font-size:calc(13.5px*var(--k));min-height:64px}
+}
+@media (max-width:360px){
+  #hud .line{display:none}
+  #dock button,body.science #dock button{font-size:12px;min-height:54px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  #hud{right:auto;width:clamp(130px,24vw,210px);padding:8px 12px}
+  #hud h1{grid-column:1/-1;font-size:16px}
+  #hud .line{display:none}
+  body.sheet #hud{visibility:hidden}
+  #dock{left:auto;right:calc(10px + var(--sr));margin:0;width:clamp(220px,32vw,280px);grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:6px}
+  #dock>button{grid-column:span 2}
+  #dock>#zap,#dock>#ctlBtn{grid-column:span 3}
+  #dock button,body.science #dock button{min-height:46px;font-size:12px;padding:4px 2px}
+  #dock #presets{gap:4px}
+  #dock #presets button{min-height:44px;font-size:11.5px;letter-spacing:-.2px}
+  #dock .ic,#dock #zap .ic{width:18px;height:18px;margin-bottom:2px}
+  #state{height:34px}
+  #panel,#sciStats,body.science #sciStats{left:calc(10px + var(--sl));right:auto;margin:0;top:calc(10px + var(--st));bottom:calc(10px + var(--sb));width:clamp(210px,38vw,340px);max-height:none}
 }
 @media (prefers-reduced-motion:reduce){#toast,#hint,#loading{transition:none}}
 </style>
@@ -204,7 +293,7 @@ body.science #sciStats{width:340px}
 <body>
 <div id="loading">Building the brain…</div>
 <canvas id="gl" aria-label="3D brain: drag to turn, scroll to zoom, click to send a signal"></canvas>
-<p id="hint" class="panel"><b>Move the mouse over the brain</b> to see each part · click to send a signal · drag to turn</p>
+<p id="hint" class="panel"><span class="mouse"><b>Move the mouse over the brain</b> to see each part · click to send a signal · drag to turn</span><span class="touch"><b>Tap the brain</b> to send a signal · drag to turn · pinch to zoom</span></p>
 
 <section id="hud" class="panel">
   <h1>Living brain</h1>
@@ -237,9 +326,11 @@ body.science #sciStats{width:340px}
     <p class="lead">This is a working model of a brain. Tiny electrical signals jump between neurons and travel along nerve fibres, glowing gold as they go.</p>
     <h3>Things you can do</h3>
     <ul>
-      <li><b>Move the mouse over the brain</b> and each part lights up with its name and what it does. On a phone, tap a part.</li>
-      <li><b>Click the brain</b> anywhere to send a signal there.</li>
-      <li><b>Drag</b> to turn the brain. <b>Scroll</b> or pinch to zoom in and out.</li>
+      <li class="mouse"><b>Move the mouse over the brain</b> and each part lights up with its name and what it does.</li>
+      <li class="mouse"><b>Click the brain</b> anywhere to send a signal there.</li>
+      <li class="mouse"><b>Drag</b> to turn the brain. <b>Scroll</b> or pinch to zoom in and out.</li>
+      <li class="touch"><b>Tap the brain</b> to send a signal there. The part lights up with its name and what it does.</li>
+      <li class="touch"><b>Drag</b> with one finger to turn the brain. <b>Pinch</b> with two fingers to zoom in and out.</li>
     </ul>
     <h3>The buttons at the bottom</h3>
     <ul class="keys">
@@ -248,13 +339,13 @@ body.science #sciStats{width:340px}
       <li><b>Normal (beta, 20 Hz)</b> Awake and alert, like everyday life.</li>
       <li><b>Focus (gamma, 40 Hz)</b> Hard thinking, with fast waves.</li>
       <li><b>Overload (runaway excitation)</b> The inhibitory brakes are off, so activity spreads out of control, like a seizure.</li>
-      <li><b>Send a signal</b> Zaps a random spot, the same as clicking the brain.</li>
+      <li><b>Send a signal</b> Zaps a random spot, the same as <span class="mouse">clicking</span><span class="touch">tapping</span> the brain.</li>
       <li><b>Settings</b> Sliders for the numbers in the formulas, such as external current and conduction velocity. Each one has a plain explanation.</li>
       <li><b>How it works</b> The three formulas behind the brain with live numbers, a list of scientific words explained simply, and a plot of every neuron firing.</li>
-      <li><b>Pause</b> Freezes time so you can look closely. The space bar does this too.</li>
+      <li><b>Pause</b> Freezes time so you can look closely.<span class="mouse"> The space bar does this too.</span></li>
       <li><b>?</b> Opens this guide again.</li>
     </ul>
-    <p class="keys2">Keys: <b>1</b> Calm · <b>2</b> Normal · <b>3</b> Focus · <b>4</b> Overload · <b>S</b> send a signal · <b>Space</b> pause</p>
+    <p class="keys2 mouse">Keys: <b>1</b> Calm · <b>2</b> Normal · <b>3</b> Focus · <b>4</b> Overload · <b>S</b> send a signal · <b>Space</b> pause</p>
     <button id="wGo">Start exploring</button>
   </div>
 </div>
@@ -267,7 +358,7 @@ body.science #sciStats{width:340px}
   <details>
     <summary>More settings</summary>
     <div class="row"><label for="ei"><span>Inhibition strength<span class="sym">g</span></span> <output id="oei"></output></label><small>How strong the brain's brakes are.</small><div class="lr"><span><b>◀ Left:</b> weak brakes, out of control</span><span><b>Right ▶</b> strong brakes, calm brain</span></div><input type="range" id="ei" class="rev" min="1" max="20" step="0.1"></div>
-    <div class="row"><label for="Istim"><span>Stimulus current<span class="sym">I<sub>stim</sub></span></span> <output id="oIstim"></output></label><small>How strong your click is.</small><div class="lr"><span><b>◀ Left:</b> small signal</span><span><b>Right ▶</b> big signal</span></div><input type="range" id="Istim" min="0.5" max="8" step="0.1"></div>
+    <div class="row"><label for="Istim"><span>Stimulus current<span class="sym">I<sub>stim</sub></span></span> <output id="oIstim"></output></label><small>How strong your <span class="mouse">click</span><span class="touch">tap</span> is.</small><div class="lr"><span><b>◀ Left:</b> small signal</span><span><b>Right ▶</b> big signal</span></div><input type="range" id="Istim" min="0.5" max="8" step="0.1"></div>
     <div class="row"><label for="speed"><span>Time scale<span class="sym"></span></span> <output id="ospeed"></output></label><small>The real brain is too fast to see, so we slow it down.</small><div class="lr"><span><b>◀ Left:</b> slow motion</span><span><b>Right ▶</b> faster</span></div><input type="range" id="speed" min="5" max="400" step="1"></div>
   </details>
 </aside>
@@ -614,6 +705,11 @@ const model = Core.buildModel(7);
 const sim = Core.createSim(model, 11);
 const { N, F, S } = model, P = sim.P;
 
+/* ---------- screen type (same queries as the "phones and tablets" CSS) ---------- */
+const COMPACT = matchMedia('(max-width:900px),(max-height:500px),(max-width:1100px) and (orientation:portrait)');
+const SIDE = matchMedia('(max-height:500px) and (orientation:landscape)');
+const TOUCH = matchMedia('(hover:none) and (pointer:coarse)');
+
 /* ---------- presets ---------- */
 const PRESETS = [
   { id: 'alpha', name: 'Calm', short: 'alpha · 10 Hz', note: 'Alpha rhythm: relaxed, eyes-closed rest. Neurons fire together 10 times a second (10 Hz)', p: { Iext: 1.30, tau: 20, vel: 8, ei: 4, paceF: 10, paceA: 0.9, sigma: 2.2, tauE: 5, tauI: 10, JE: 1.0, speed: 70 } },
@@ -683,16 +779,16 @@ for (const k in sliders) $(k).addEventListener('input', e => {
 });
 $('pause').addEventListener('click', togglePause);
 $('ctlBtn').addEventListener('click', () => setDrawers(!$('panel').classList.contains('open'), UI.sci));
-$('sciBtn').addEventListener('click', () => setDrawers($('panel').classList.contains('open') && innerWidth > 900, !UI.sci));
+$('sciBtn').addEventListener('click', () => setDrawers($('panel').classList.contains('open') && !COMPACT.matches, !UI.sci));
 function setDrawers(ctl, sci) {
-  if (innerWidth <= 900 && ctl && sci) sci = false;          // one drawer at a time on small screens
-  UI.sci = sci; $('panel').classList.toggle('open', ctl); document.body.classList.toggle('science', sci); placeSci();
+  if (COMPACT.matches && ctl && sci) sci = false;          // one drawer at a time on small screens
+  UI.sci = sci; $('panel').classList.toggle('open', ctl); document.body.classList.toggle('science', sci); document.body.classList.toggle('sheet', ctl || sci); placeSci();
   $('ctlBtn').classList.toggle('on', ctl); $('ctlBtn').setAttribute('aria-expanded', ctl);
   $('sciBtn').classList.toggle('on', sci); $('sciBtn').setAttribute('aria-pressed', sci);
   $('sciBtn').innerHTML = sci ? btn('sci', 'Close', 'back to the brain') : btn('sci', 'How it works', 'the science');
   if (sci) mission('how');
 }
-function togglePause() { UI.paused = !UI.paused; $('pause').innerHTML = UI.paused ? btn('play', 'Play', 'start time again') : btn('pause', 'Pause', 'freeze time'); toast(UI.paused ? 'Paused: time is frozen. Press Play or Space to continue.' : 'Playing again'); $('pause').classList.toggle('on', UI.paused); }
+function togglePause() { UI.paused = !UI.paused; $('pause').innerHTML = UI.paused ? btn('play', 'Play', 'start time again') : btn('pause', 'Pause', 'freeze time'); toast(UI.paused ? `Paused: time is frozen. Press Play${TOUCH.matches ? '' : ' or Space'} to continue.` : 'Playing again'); $('pause').classList.toggle('on', UI.paused); }
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') { closeHelp(); return; }
@@ -712,7 +808,8 @@ let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.c
 /* ---------- renderer ---------- */
 const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+let quality = Math.min(devicePixelRatio, 1.75);          // lowered step by step if a phone or tablet cannot keep up
+renderer.setPixelRatio(quality);
 renderer.setClearColor(0x000000, 1);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 50);
@@ -848,12 +945,12 @@ fGeo.setAttribute('kind', new THREE.BufferAttribute(fKind, 1));
 fGeo.setAttribute('tang', new THREE.BufferAttribute(fTan, 3));
 fGeo.setIndex(new THREE.BufferAttribute(idx, 1));
 const fMat = new THREE.ShaderMaterial({
-  uniforms: { uDti: { value: 0 }, uBase: { value: 0.09 } },
-  vertexShader: `attribute float act; attribute float wgt; attribute float kind; attribute vec3 tang; uniform float uDti; uniform float uBase; varying vec3 vC;
+  uniforms: { uDti: { value: 0 }, uBase: { value: 0.09 }, uGain: { value: 1 } },
+  vertexShader: `attribute float act; attribute float wgt; attribute float kind; attribute vec3 tang; uniform float uDti; uniform float uBase; uniform float uGain; varying vec3 vC;
     void main(){ vec3 base = mix(vec3(0.36,0.48,0.9), abs(tang.zxy)*vec3(1.0,0.85,1.0)+0.05, uDti) * uBase * (0.55 + 0.45*clamp(wgt,0.0,2.5));
       vec3 eCol = mix(vec3(1.0,0.9,0.62), vec3(1.0,0.6,0.12), smoothstep(0.3,1.0,act));
       vec3 iCol = vec3(0.5,0.78,1.0);
-      vC = base + act * mix(eCol, iCol, kind) * 1.7;
+      vC = (base + act * mix(eCol, iCol, kind) * 1.7) * uGain;
       gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `varying vec3 vC; void main(){ gl_FragColor = vec4(vC,1.0); }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -905,14 +1002,21 @@ const regionStart = []; { let last = -1, lastSide = 0; for (let i = 0; i < N; i+
 
 /* ---------- click to stimulate ---------- */
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let downXY = null;
-canvas.addEventListener('pointerdown', e => { downXY = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerdown', e => { downXY = e.isPrimary ? [e.clientX, e.clientY] : null; });   // a second finger means pinch, not tap
+canvas.addEventListener('pointercancel', () => { downXY = null; });
 canvas.addEventListener('pointerup', e => {
-  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 5 || e.button !== 0) return;
+  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > (e.pointerType === 'mouse' ? 5 : 12) || e.button !== 0) return;
   const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(shellMeshes)[0]; if (!hit) return;
   stimAt(hit.point, hit.object);
+  if (e.pointerType !== 'mouse') {                   // no hover on touch screens, so a tap lights the part up for a moment
+    const { k } = partAt(hit.point, hit.object);
+    shellMat.uniforms.uHov.value = PART_ID[k] ?? -1; shellMat.uniforms.uHovSide.value = hit.point.x < 0 ? -1 : 1;
+    hoverTarget = 1; clearTimeout(tapT); tapT = setTimeout(() => { hoverTarget = 0; }, 2500);
+  }
 });
+let tapT;
 const JOBS = { 'frontal cortex': ['Frontal lobe', 'planning, decisions and movement'], 'parietal cortex': ['Parietal lobe', 'touch and sense of space'],
   'temporal cortex': ['Temporal lobe', 'hearing, memory and language'], 'occipital cortex': ['Occipital lobe', 'vision'],
   'cerebellum': ['Cerebellum', 'balance and smooth movement'], 'brainstem': ['Brainstem', 'breathing and heartbeat'], 'thalamus': ['Thalamus', 'relay station for the senses'] };
@@ -952,7 +1056,7 @@ canvas.addEventListener('pointermove', e => {
   showClickLabel(hit.point, side ? side[0].toUpperCase() + side.slice(1) + j[0].toLowerCase() : j[0], j[1], countText(k, side)); hovering = true; if (k === 'cerebellum') mission('find');
   canvas.style.cursor = 'pointer';
 });
-canvas.addEventListener('pointerleave', hoverOff);
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hoverOff(); });   // touch 'leaves' on every finger lift
 function setProbe(i) { sim.probe = i; probeSel.value = i; const p = [model.pos[i * 3], model.pos[i * 3 + 1], model.pos[i * 3 + 2]]; $('pName').textContent = `${model.side[i] < 0 ? 'left' : 'right'} ${Core.lobeOf(p).replace(' cortex', ' lobe')}`; }
 setProbe(40);
 
@@ -987,7 +1091,8 @@ function placeLabels() {
   if (hovering) clickT = performance.now();
   if (age > 4.5) { el.style.opacity = 0; return; }
   lv.copy(clickAt).project(camera);
-  el.style.left = ((lv.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - lv.y) / 2 * innerHeight) + 'px';
+  const sx = (lv.x + 1) / 2 * innerWidth; el.classList.toggle('flip', sx + el.offsetWidth > innerWidth - 8 && sx > innerWidth / 2);
+  el.style.left = sx + 'px'; el.style.top = ((1 - lv.y) / 2 * innerHeight) + 'px';
   el.style.opacity = age < 3.8 ? 1 : 1 - (age - 3.8) / 0.7;
 }
 function setParts(on) {
@@ -1056,32 +1161,75 @@ function resize() {
 }
 // Layout: graphs sit on the bottom edge, the button bar just above them, and the 3D view is
 // re-centred (and slightly shrunk) into the free space above, so nothing covers the brain.
-const view = { dy: 0, zoom: 1, tDy: 0, tZoom: 1 };
+// On compact screens (phones, upright tablets) the view is also re-centred sideways and zoomed to fit that space.
+const view = { dx: 0, dy: 0, zoom: 1, tDx: 0, tDy: 0, tZoom: 1 };
 function placeSci() {
+  const scope = $('scope'), sci = $('sciStats'), panel = $('panel'), dock = $('dock'), toastEl = $('toast'), W = innerWidth, H = innerHeight;
+  if (COMPACT.matches !== (scope.parentNode === sci)) {       // the raster plot scrolls inside the sheet on compact screens
+    if (COMPACT.matches) sci.querySelector('.nnote').after(scope); else document.body.insertBefore(scope, toastEl);
+    for (const el of [scope, sci, panel, dock]) el.style.top = el.style.bottom = el.style.maxHeight = '';
+  }
+  if (COMPACT.matches) placeCompact(sci, panel, dock, toastEl, W, H); else placeWide(scope, sci, panel, dock, toastEl, W, H);
+}
+function placeCompact(sci, panel, dock, toastEl, W, H) {
+  const hud = $('hud').getBoundingClientRect(), dk = dock.getBoundingClientRect();
+  const sheet = panel.classList.contains('open') ? panel : UI.sci ? sci : null;
+  let l = 8, r = W - 8, t = hud.bottom + 8, b = dk.top - 8;
+  if (SIDE.matches) {
+    for (const el of [sci, panel]) el.style.bottom = el.style.maxHeight = '';
+    l = (sheet ? sheet.getBoundingClientRect().right : hud.right) + 8; r = dk.left - 8; t = 8; b = H - 8;
+  } else if (sheet) {                                          // bottom sheet: about half the free space, so the brain stays visible
+    const free = b - t; sheet.style.bottom = (H - b) + 'px'; sheet.style.maxHeight = Math.min(free, Math.max(230, free * 0.55)) + 'px';
+    b = sheet.getBoundingClientRect().top - 8;
+  }
+  const w = Math.max(80, r - l), h = Math.max(70, b - t);
+  toastEl.style.left = (l + r) / 2 + 'px'; toastEl.style.maxWidth = Math.max(160, w) + 'px'; toastEl.style.bottom = (H - b + 4) + 'px';
+  view.tDx = W / 2 - (l + r) / 2; view.tDy = H / 2 - (t + b) / 2;
+  view.tZoom = Math.min(1.1, w / (H * 0.95), h / (H * 0.62));  // at the home distance the brain is about 0.95 H long and 0.62 H tall
+}
+function placeWide(scope, sci, panel, dock, toastEl, W, H) {
   const top = $('hud').getBoundingClientRect().bottom + 10;
-  if (UI.sci) { $('scope').style.bottom = '16px'; $('dock').style.bottom = (16 + $('scope').offsetHeight + 10) + 'px'; }
-  else $('dock').style.bottom = '16px';
-  const dockTop = $('dock').getBoundingClientRect().top;
-  $('sciStats').style.top = top + 'px'; $('sciStats').style.maxHeight = Math.max(120, dockTop - 20 - top) + 'px';
-  $('panel').style.maxHeight = (dockTop - 26) + 'px';
-  $('toast').style.bottom = (innerHeight - dockTop + 10) + 'px';
-  const freeTop = innerWidth > 900 ? 64 : $('hud').getBoundingClientRect().bottom + 6, freeBottom = dockTop - 6, freeH = Math.max(120, freeBottom - freeTop);
-  view.tDy = innerHeight / 2 - (freeTop + freeBottom) / 2;
-  view.tZoom = Math.min(1, Math.max(0.45, freeH / innerHeight * 1.02));
+  if (UI.sci) { scope.style.bottom = 'calc(16px + var(--sb))'; dock.style.bottom = `calc(${16 + scope.offsetHeight + 10}px + var(--sb))`; }
+  else dock.style.bottom = 'calc(16px + var(--sb))';
+  const dockTop = dock.getBoundingClientRect().top;
+  sci.style.top = top + 'px'; sci.style.maxHeight = Math.max(120, dockTop - 20 - top) + 'px';
+  panel.style.maxHeight = (dockTop - 26) + 'px';
+  toastEl.style.left = toastEl.style.maxWidth = ''; toastEl.style.bottom = (H - dockTop + 10) + 'px';
+  const freeTop = 64, freeBottom = dockTop - 6, freeH = Math.max(120, freeBottom - freeTop);
+  // tablets are narrower than desktops, so slide the brain out from behind any open side panel
+  const l = TOUCH.matches && UI.sci ? sci.getBoundingClientRect().right : 0, r = TOUCH.matches && panel.classList.contains('open') ? panel.getBoundingClientRect().left : W;
+  view.tDx = W / 2 - (l + r) / 2; view.tDy = H / 2 - (freeTop + freeBottom) / 2;
+  view.tZoom = Math.min(1, Math.max(0.45, freeH / H * 1.02));
 }
 function applyView() {
-  view.dy += (view.tDy - view.dy) * 0.12; view.zoom += (view.tZoom - view.zoom) * 0.12;
-  camera.setViewOffset(innerWidth, innerHeight, 0, view.dy, innerWidth, innerHeight);
+  view.dx += (view.tDx - view.dx) * 0.12; view.dy += (view.tDy - view.dy) * 0.12; view.zoom += (view.tZoom - view.zoom) * 0.12;
+  camera.setViewOffset(innerWidth, innerHeight, view.dx, view.dy, innerWidth, innerHeight);
   camera.zoom = view.zoom; camera.updateProjectionMatrix();
   pxScale.value = innerHeight * renderer.getPixelRatio() * view.zoom / (2 * Math.tan(camera.fov * Math.PI / 360));
+  // fibres are always 1 pixel wide, so a small brain packs them together and burns out to white: dim them to match
+  fMat.uniforms.uGain.value = COMPACT.matches ? Math.min(1, Math.max(0.3, innerHeight * renderer.getPixelRatio() * view.zoom / 900)) : 1;
 }
-addEventListener('resize', () => { resize(); placeSci(); }); resize();
+let sizeW = 0, sizeH = 0;
+function relayout() {
+  sizeW = innerWidth; sizeH = innerHeight; resize();
+  if (COMPACT.matches && $('panel').classList.contains('open') && UI.sci) setDrawers(true, false); else placeSci();
+}
+// Touch devices only: if the frame rate stays low, render fewer pixels.
+let slowT = 0, slowN = 0;
+function adaptQuality(ms) {
+  if (!TOUCH.matches || ms > 500) return;                     // ignore gaps from switching apps
+  slowT += ms; slowN++; if (slowT < 2000) return;
+  const avg = slowT / slowN; slowT = slowN = 0;
+  if (avg > 30 && quality > 1) { quality = Math.max(1, quality - 0.25); renderer.setPixelRatio(quality); composer.setPixelRatio(quality); resize(); }
+}
+addEventListener('resize', relayout); sizeW = innerWidth; sizeH = innerHeight; resize();
 const homeCam = new THREE.Vector3(), homeTarget = controls.target.clone();
-{ const a = innerWidth / innerHeight; if (a < 1.3) { const off = camera.position.clone().sub(controls.target); off.multiplyScalar(Math.min(2.2, 1.3 / Math.max(a, 0.4))); camera.position.copy(controls.target).add(off); } }
+{ const a = innerWidth / innerHeight; if (a < 1.3 && !COMPACT.matches) { const off = camera.position.clone().sub(controls.target); off.multiplyScalar(Math.min(2.2, 1.3 / Math.max(a, 0.4))); camera.position.copy(controls.target).add(off); } }
 homeCam.copy(camera.position);
 
 function frame(now) {
   requestAnimationFrame(frame);
+  adaptQuality(now - last);
   const dtw = Math.min(0.05, (now - last) / 1000); last = now;
   // --- advance the biophysics: UI.speed model-ms per wall second, Δt = 0.1 ms Euler steps
   if (!UI.paused) { accum += UI.speed * dtw / sim.DT; const n = Math.min(Math.floor(accum), 4000); accum -= Math.floor(accum); sim.advance(n); }
@@ -1134,7 +1282,7 @@ function frame(now) {
   drawProbe();
   hudT += dtw; fpsN++;
   if (hudT > 0.2) {
-    hudT = 0; placeSci();
+    hudT = 0; if (innerWidth !== sizeW || innerHeight !== sizeH) relayout(); else placeSci();   // iOS can report the new size late after turning
     const mvv = sim.mv[(sim.lfpIdx - 1) & 4095];
     const rt = sim.rate(); $('meter').style.width = Math.min(100, rt / 60 * 100) + '%';
     if (!UI.paused) $('mood').textContent = rt > 38 ? 'Overload' : !spec ? PRESETS[Math.round(UI.state)].name : specPeak >= 30 ? 'Focus' : specPeak >= 14 ? 'Normal' : 'Calm';
